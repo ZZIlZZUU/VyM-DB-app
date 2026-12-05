@@ -12,18 +12,12 @@ import {
   Eye,
   Sparkles,
   ChevronDown,
-  ChevronUp,
   RotateCcw,
   RefreshCw,
   X,
   Printer,
   Briefcase,
-  Search,
-  ShieldCheck,
-  ClipboardCheck,
   AlertTriangle,
-  ChevronsUpDown,
-  ChevronsDownUp,
   ArrowRight,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -68,14 +62,13 @@ import { SkeletonPrograma } from '../components/Skeleton'
 import ConfirmDialog from '../components/ConfirmDialog'
 import RevisarSemanaModal from '../components/programa/RevisarSemanaModal'
 import QuitarTitularSmtModal from '../components/programa/QuitarTitularSmtModal'
-import TarjetaSemanaDesktop from '../environments/desktop/programa/TarjetaSemanaDesktop'
+import ProgramaSplitPaneView from '../environments/desktop/programa/ProgramaSplitPaneView'
 
 import { Button } from '../components/ui/Button'
 import { Badge } from '../components/ui/Badge'
-import { Input } from '../components/ui/Input'
 import { EmptyState } from '../components/ui/EmptyState'
 
-export default function Programa() {
+export default function Programa({ initialSemanaId = null, onClearInitialSemana }) {
   const { config } = useConfiguracion()
   const { eventos } = useEventosReunion()
   const { toast, showToast, success, error: toastError, dismiss } = useToast()
@@ -176,7 +169,7 @@ export default function Programa() {
 
   const [uploading, setUploading] = useState(false)
   const [vistaTab, setVistaTab] = useState('semanas')
-  const [expandedWeeks, setExpandedWeeks] = useState({})
+  const [selectedSplitWeekId, setSelectedSplitWeekId] = useState(null)
   const [selectedEpubFilename, setSelectedEpubFilename] = useState(null)
 
   const guiasCargadas = useMemo(() => {
@@ -211,10 +204,18 @@ export default function Programa() {
     )
   }, [semanas])
 
+  const initialTargetSemana = useMemo(() => {
+    if (!initialSemanaId) return null
+    return semanas.find(s => s.id === initialSemanaId) || null
+  }, [initialSemanaId, semanas])
+
   const activeEpubFilename = useMemo(() => {
     if (selectedEpubFilename === '__ALL__') return '__ALL__'
     if (selectedEpubFilename && guiasCargadas.some(g => g.filename === selectedEpubFilename)) {
       return selectedEpubFilename
+    }
+    if (initialTargetSemana) {
+      return initialTargetSemana.epub_filename || '__sin_archivo__'
     }
     const hoyIso = getHoyLocalIso()
     const conteniendoHoy = guiasCargadas.find(
@@ -222,7 +223,7 @@ export default function Programa() {
     )
     if (conteniendoHoy) return conteniendoHoy.filename
     return guiasCargadas[guiasCargadas.length - 1]?.filename || null
-  }, [selectedEpubFilename, guiasCargadas])
+  }, [selectedEpubFilename, guiasCargadas, initialTargetSemana])
 
   const semanasPrograma = useMemo(() => {
     if (!activeEpubFilename || activeEpubFilename === '__ALL__') return semanas
@@ -278,14 +279,10 @@ export default function Programa() {
   const [isSyncingEpubs, setIsSyncingEpubs] = useState(false)
   const [menuGuiasOpen, setMenuGuiasOpen] = useState(false)
   const menuGuiasRef = useRef(null)
-  const [mostrarFabS140, setMostrarFabS140] = useState(false)
   const checkedEpubRef = useRef(false)
 
   const [menuS140TopOpen, setMenuS140TopOpen] = useState(false)
-  const [menuS140FabOpen, setMenuS140FabOpen] = useState(false)
   const menuS140TopRef = useRef(null)
-  const menuS140FabRef = useRef(null)
-  const botonS140TopRef = useRef(null)
 
   const refreshPrograma = useCallback(() => {
     invalidateAppQueries([
@@ -313,52 +310,10 @@ export default function Programa() {
       if (menuS140TopRef.current && !menuS140TopRef.current.contains(event.target)) {
         setMenuS140TopOpen(false)
       }
-      if (menuS140FabRef.current && !menuS140FabRef.current.contains(event.target)) {
-        setMenuS140FabOpen(false)
-      }
     }
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
-
-  // Mostrar FAB flotante de Descargar S-140 al hacer scroll hacia abajo
-  useEffect(() => {
-    const mainEl = document.querySelector('main')
-
-    function checkVisibility() {
-      if (botonS140TopRef.current) {
-        const rect = botonS140TopRef.current.getBoundingClientRect()
-        if (rect.bottom < 65) {
-          setMostrarFabS140(true)
-          return
-        }
-      }
-      const scrollPos = mainEl ? mainEl.scrollTop : (window.scrollY || document.documentElement.scrollTop)
-      setMostrarFabS140(scrollPos > 150)
-    }
-
-    if (mainEl) {
-      mainEl.addEventListener('scroll', checkVisibility, { passive: true })
-    }
-    window.addEventListener('scroll', checkVisibility, { passive: true, capture: true })
-
-    let observer = null
-    if (typeof IntersectionObserver !== 'undefined' && botonS140TopRef.current) {
-      observer = new IntersectionObserver(
-        ([entry]) => {
-          setMostrarFabS140(!entry.isIntersecting)
-        },
-        { root: mainEl || null, threshold: 0.1 }
-      )
-      observer.observe(botonS140TopRef.current)
-    }
-
-    return () => {
-      if (mainEl) mainEl.removeEventListener('scroll', checkVisibility)
-      window.removeEventListener('scroll', checkVisibility, { capture: true })
-      if (observer) observer.disconnect()
-    }
-  }, [semanas.length])
 
   useEffect(() => {
     try {
@@ -510,22 +465,45 @@ export default function Programa() {
     })
   }, [semanasPrograma, estadoPorSemanaMap, filtroEstado, busquedaParticipante, partes, asignaciones, personas])
 
-  const todasVisiblesExpandidas = useMemo(() => {
-    if (semanasFiltradas.length === 0) return false
-    return semanasFiltradas.every(s => !!expandedWeeks[s.id])
-  }, [semanasFiltradas, expandedWeeks])
-
-  const handleToggleExpandirTodas = useCallback(() => {
-    if (semanasFiltradas.length === 0) return
-    const nextVal = !todasVisiblesExpandidas
-    setExpandedWeeks(prev => {
-      const next = { ...prev }
-      semanasFiltradas.forEach(s => {
-        next[s.id] = nextVal
-      })
-      return next
+  const activeSplitWeekId = useMemo(() => {
+    if (semanasPrograma.length === 0) return null
+    if (selectedSplitWeekId && semanasPrograma.some(s => s.id === selectedSplitWeekId)) {
+      return selectedSplitWeekId
+    }
+    if (initialTargetSemana && semanasPrograma.some(s => s.id === initialTargetSemana.id)) {
+      return initialTargetSemana.id
+    }
+    const hoyIso = getHoyLocalIso()
+    const semanaActual = semanasPrograma.find(
+      s =>
+        s.fecha_inicio &&
+        s.fecha_fin &&
+        hoyIso >= String(s.fecha_inicio).slice(0, 10) &&
+        hoyIso <= String(s.fecha_fin).slice(0, 10)
+    )
+    if (semanaActual) return semanaActual.id
+    const semanaPrioritaria = semanasPrograma.find(s => {
+      const est = estadoPorSemanaMap.get(s.id)?.estado
+      return est && !est.esCancelada && (est.estadoRevision === 'en_revision' || !est.esCompleta)
     })
-  }, [semanasFiltradas, todasVisiblesExpandidas])
+    return semanaPrioritaria?.id || semanasPrograma[0]?.id || null
+  }, [semanasPrograma, selectedSplitWeekId, initialTargetSemana, estadoPorSemanaMap])
+
+  const handleSelectSplitWeek = useCallback(
+    weekId => {
+      if (initialSemanaId) onClearInitialSemana?.()
+      setSelectedSplitWeekId(weekId)
+    },
+    [initialSemanaId, onClearInitialSemana]
+  )
+
+  const handleSelectEpubGuide = useCallback(
+    fn => {
+      if (initialSemanaId) onClearInitialSemana?.()
+      setSelectedEpubFilename(fn)
+    },
+    [initialSemanaId, onClearInitialSemana]
+  )
 
   useEffect(() => {
     if (!resumenProgresoPrograma) return
@@ -554,10 +532,6 @@ export default function Programa() {
 
     return () => clearTimeout(timer)
   }, [resumenProgresoPrograma, dismiss])
-
-  const handleToggleExpand = useCallback(semanaId => {
-    setExpandedWeeks(prev => ({ ...prev, [semanaId]: !prev[semanaId] }))
-  }, [])
 
   // Flujo EPUB Automático (Brief #31)
   const cargarEpubsDisponibles = useCallback(async () => {
@@ -1545,7 +1519,9 @@ export default function Programa() {
       if (!semanaParaRevisar) return
       const semanaId = semanaParaRevisar.id
       setSemanaParaRevisar(null)
-      setExpandedWeeks(prev => ({ ...prev, [semanaId]: true }))
+      setVistaTab('semanas')
+      setFiltroEstado('todas')
+      setSelectedSplitWeekId(semanaId)
       setTimeout(() => {
         const el = document.getElementById(`parte-${parteId}`)
         if (el) {
@@ -2072,7 +2048,6 @@ export default function Programa() {
 
   async function handleAbrirVistaS140() {
     setMenuS140TopOpen(false)
-    setMenuS140FabOpen(false)
     const continuar = await verificarPendientesAntesDeExportar('abrir la vista previa / PDF S-140')
     if (!continuar) return
 
@@ -2106,11 +2081,7 @@ export default function Programa() {
       const { error: delSemErr } = await supabase.from('programa_semanas').delete().eq('id', semanaId)
       if (delSemErr) throw delSemErr
 
-      setExpandedWeeks(prev => {
-        const next = { ...prev }
-        delete next[semanaId]
-        return next
-      })
+      setSelectedSplitWeekId(prev => (prev === semanaId ? null : prev))
       showToast('Semana eliminada')
       refreshPrograma()
     } catch (err) {
@@ -2184,7 +2155,7 @@ export default function Programa() {
       {/* HEADER Y ACCIONES PRINCIPALES */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="font-display text-2xl font-medium tracking-tight text-text1">
               Programa S-140
             </h1>
@@ -2281,7 +2252,7 @@ export default function Programa() {
               </Button>
 
               {menuGuiasOpen && (
-                <div className="absolute right-0 mt-1.5 w-72 rounded-xl bg-surface border border-zinc-200/90 dark:border-zinc-800/90 shadow-xl py-1.5 z-50 animate-fade-in text-xs">
+                <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl bg-surface border border-zinc-200/90 dark:border-zinc-800/90 shadow-xl py-1.5 z-50 animate-fade-in text-xs">
                   <div className="px-3 py-1.5 flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800/80 mb-1">
                     <span className="font-semibold text-text1 text-[11px] uppercase tracking-wider">
                       Guías disponibles
@@ -2381,7 +2352,6 @@ export default function Programa() {
           <div className="relative" ref={menuS140TopRef}>
             <div className="inline-flex rounded-lg shadow-sm">
               <Button
-                ref={botonS140TopRef}
                 variant="accent"
                 size="md"
                 icon={Printer}
@@ -2405,7 +2375,7 @@ export default function Programa() {
             </div>
 
             {menuS140TopOpen && (
-              <div className="absolute right-0 top-full mt-1.5 w-60 bg-surface dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-xl p-1.5 z-50 animate-fade-in">
+              <div className="absolute right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-2rem)] bg-surface dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-xl p-1.5 z-50 animate-fade-in">
                 <button
                   type="button"
                   onClick={handleAbrirVistaS140}
@@ -2490,7 +2460,7 @@ export default function Programa() {
                   <button
                     key={g.filename}
                     type="button"
-                    onClick={() => setSelectedEpubFilename(g.filename)}
+                    onClick={() => handleSelectEpubGuide(g.filename)}
                     className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-emerald-700 text-white border-emerald-700 shadow-2xs'
@@ -2503,7 +2473,7 @@ export default function Programa() {
               })}
               <button
                 type="button"
-                onClick={() => setSelectedEpubFilename('__ALL__')}
+                onClick={() => handleSelectEpubGuide('__ALL__')}
                 className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
                   activeEpubFilename === '__ALL__'
                     ? 'bg-emerald-700 text-white border-emerald-700 shadow-2xs'
@@ -2515,338 +2485,77 @@ export default function Programa() {
             </div>
           )}
 
-          {/* BARRA DE PULSO, REVISIÓN GLOBAL Y FILTROS DE AGILIDAD */}
-          {semanasPrograma.length > 0 && resumenProgresoPrograma && (
-            <div className="p-3.5 rounded-2xl bg-surface border border-border shadow-2xs space-y-3">
-              {/* Fila 1: Pulso global + Acciones de revisión del programa completo */}
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-text1">Progreso del programa:</span>
-                    <Badge
-                      variant={
-                        resumenProgresoPrograma.pctGlobal === 100
-                          ? 'success'
-                          : resumenProgresoPrograma.pctGlobal >= 50
-                            ? 'warning'
-                            : 'neutral'
-                      }
-                      size="sm"
-                    >
-                      {resumenProgresoPrograma.totalAsignaciones}/{resumenProgresoPrograma.totalPartes} confirmadas ({resumenProgresoPrograma.pctGlobal}%)
-                    </Badge>
-                  </div>
-
-                  {resumenProgresoPrograma.semanasVerificadas > 0 && (
-                    <Badge variant="success" size="xs">
-                      <ShieldCheck className="w-3 h-3" />
-                      {resumenProgresoPrograma.semanasVerificadas}/{resumenProgresoPrograma.semanasOperativas} verificadas
-                    </Badge>
-                  )}
-
-                  {resumenProgresoPrograma.semanasEnRevision > 0 && (
-                    <Badge variant="info" size="xs" dot pulse>
-                      {resumenProgresoPrograma.semanasEnRevision}{' '}
-                      {resumenProgresoPrograma.semanasEnRevision === 1
-                        ? 'semana en revisión'
-                        : 'semanas en revisión'}
-                    </Badge>
-                  )}
-
-                  {resumenProgresoPrograma.totalAlertas > 0 && (
-                    <Badge variant="warning" size="xs">
-                      <AlertTriangle className="w-3 h-3" />
-                      {resumenProgresoPrograma.totalAlertas}{' '}
-                      {resumenProgresoPrograma.totalAlertas === 1 ? 'alerta' : 'alertas'}
-                    </Badge>
-                  )}
-                </div>
-
-                {!modoLectura && resumenProgresoPrograma.semanasOperativas > 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
+          {semanas.length === 0 ? (
+            <div className="bg-surface border border-border rounded-2xl py-12 px-6 shadow-2xs">
+              <EmptyState
+                icon={Calendar}
+                title="Sin semanas del programa"
+                description="Aún no has importado el calendario de reuniones. Selecciona una Guía de Actividades disponible o sube el archivo EPUB (mwb) manualmente para comenzar."
+                action={
+                  epubsDisponibles.length > 0 ? (
                     <Button
-                      variant="outline"
-                      size="xs"
-                      icon={ClipboardCheck}
-                      loading={savingRevisionPrograma}
-                      onClick={() => handleCambiarEstadoRevisionPrograma('en_revision')}
-                      title="Marcar todas las semanas operativas de esta guía como En revisión"
-                    >
-                      Enviar programa a revisión
-                    </Button>
-                    <Button
-                      variant={
-                        resumenProgresoPrograma.semanasVerificadas === resumenProgresoPrograma.semanasOperativas
-                          ? 'secondary'
-                          : 'accent'
-                      }
-                      size="xs"
-                      icon={ShieldCheck}
-                      loading={savingRevisionPrograma}
-                      onClick={() => handleCambiarEstadoRevisionPrograma('verificada')}
-                      title="Marcar todas las semanas operativas de esta guía como Verificadas"
-                    >
-                      {resumenProgresoPrograma.semanasVerificadas === resumenProgresoPrograma.semanasOperativas
-                        ? 'Programa verificado'
-                        : 'Verificar programa'}
-                    </Button>
-                  </div>
-                )}
-              </div>
-
-              {/* Fila 2: Filtros rápidos + Buscador de participante + Expandir/Colapsar todas */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-2.5 border-t border-border/70">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {[
-                    { id: 'todas', label: 'Todas', count: semanasPrograma.length },
-                    { id: 'pendientes', label: 'Pendientes', count: resumenProgresoPrograma.semanasPendientes },
-                    { id: 'alertas', label: 'Con alertas', count: resumenProgresoPrograma.semanasConAlertas },
-                    { id: 'en_revision', label: 'En revisión', count: resumenProgresoPrograma.semanasEnRevision },
-                    { id: 'verificadas', label: 'Verificadas', count: resumenProgresoPrograma.semanasVerificadas },
-                  ].map(f => {
-                    const active = filtroEstado === f.id
-                    return (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setFiltroEstado(f.id)}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-accent text-accent-fg border-accent shadow-2xs'
-                            : 'bg-surface-alt/60 border-border text-text2 hover:text-text1 hover:border-border2'
-                        }`}
-                      >
-                        <span>{f.label}</span>
-                        <span
-                          className={`font-mono text-[10px] px-1 rounded-full ${
-                            active ? 'bg-white/20 text-white' : 'text-text3'
-                          }`}
-                        >
-                          {f.count}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1 md:w-60">
-                    <Input
-                      size="sm"
-                      icon={Search}
-                      value={busquedaParticipante}
-                      onChange={e => {
-                        const val = e.target.value
-                        setBusquedaParticipante(val)
-                        if (val.trim()) {
-                          setExpandedWeeks(prev => {
-                            const next = { ...prev }
-                            semanasPrograma.forEach(s => {
-                              next[s.id] = true
-                            })
-                            return next
-                          })
-                        }
-                      }}
-                      placeholder="Buscar participante en programa..."
-                      aria-label="Buscar participante en el programa"
-                      className="pr-7"
-                    />
-                    {busquedaParticipante && (
-                      <button
-                        type="button"
-                        onClick={() => setBusquedaParticipante('')}
-                        aria-label="Limpiar búsqueda de participante"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-text3 hover:text-text1 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    icon={todasVisiblesExpandidas ? ChevronsDownUp : ChevronsUpDown}
-                    onClick={handleToggleExpandirTodas}
-                    disabled={semanasFiltradas.length === 0}
-                    title={todasVisiblesExpandidas ? 'Colapsar todas las semanas visibles' : 'Expandir todas las semanas visibles'}
-                  >
-                    <span className="hidden sm:inline">
-                      {todasVisiblesExpandidas ? 'Colapsar' : 'Expandir'}
-                    </span>
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* CINTA DE NAVEGACIÓN HORIZONTAL DE SEMANAS */}
-          {semanasPrograma.length > 0 && (
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-              {semanasPrograma.map(s => {
-                const est = estadoPorSemanaMap.get(s.id)?.estado || {
-                  esCancelada: false,
-                  totalPartes: 0,
-                  confirmadas: 0,
-                  asignadas: 0,
-                  esCompleta: false,
-                  estadoRevision: normalizarEstadoRevision(s.estado_revision),
-                  alertasCount: 0,
-                }
-
-                const dotColor = est.esCancelada
-                  ? 'bg-purple-500'
-                  : est.estadoRevision === 'en_revision'
-                    ? 'bg-blue-500'
-                    : est.estadoRevision === 'verificada' || est.esCompleta
-                      ? 'bg-emerald-500'
-                      : est.asignadas > 0
-                        ? 'bg-amber-500'
-                        : 'bg-zinc-300 dark:bg-zinc-600'
-
-                const isExp = !!expandedWeeks[s.id]
-
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      if (filtroEstado !== 'todas' || busquedaParticipante) {
-                        setFiltroEstado('todas')
-                        setBusquedaParticipante('')
-                      }
-                      if (!expandedWeeks[s.id]) handleToggleExpand(s.id)
-                      setTimeout(() => {
-                        document
-                          .getElementById(`programa-semana-${s.id}`)
-                          ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-                      }, 40)
-                    }}
-                    className={`shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-medium transition-all cursor-pointer ${
-                      isExp
-                        ? 'bg-accent-muted-bg border-accent-muted-border text-accent shadow-2xs'
-                        : est.estadoRevision === 'en_revision'
-                          ? 'bg-blue-bg/50 border-blue/30 text-text1 hover:border-blue/60'
-                          : 'bg-surface border-border text-text2 hover:border-accent-muted-border hover:text-text1'
-                    }`}
-                  >
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
-                    <span className="whitespace-nowrap">
-                      {formatRangoSemanaPrograma(s.fecha_inicio, s.fecha_fin)}
-                    </span>
-                    {!est.esCancelada && est.totalPartes > 0 && (
-                      <span className="text-[10px] font-mono text-text3">
-                        {est.confirmadas}/{est.totalPartes}
-                      </span>
-                    )}
-                    {!est.esCancelada && est.estadoRevision === 'verificada' && (
-                      <ShieldCheck className="w-3 h-3 text-accent shrink-0" />
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          )}
-
-          <div
-            className={`space-y-4 transition-opacity duration-200 ${
-              uploading ? 'opacity-30 filter grayscale-[50%]' : ''
-            }`}
-          >
-            {semanas.length === 0 ? (
-              <div className="bg-surface border border-border rounded-2xl py-12 px-6 shadow-2xs">
-                <EmptyState
-                  icon={Calendar}
-                  title="Sin semanas del programa"
-                  description="Aún no has importado el calendario de reuniones. Selecciona una Guía de Actividades disponible o sube el archivo EPUB (mwb) manualmente para comenzar."
-                  action={
-                    epubsDisponibles.length > 0 ? (
-                      <Button
-                        variant="accent"
-                        size="md"
-                        icon={BookOpen}
-                        loading={uploading}
-                        onClick={() => handleSeleccionarEpubStorage(epubsDisponibles[0].filename)}
-                      >
-                        Cargar {formatearIssueLegible(epubsDisponibles[0].issue)}
-                      </Button>
-                    ) : null
-                  }
-                  secondaryAction={
-                    <Button
-                      variant={epubsDisponibles.length > 0 ? 'outline' : 'accent'}
+                      variant="accent"
                       size="md"
-                      icon={Upload}
+                      icon={BookOpen}
                       loading={uploading}
-                      onClick={() => document.getElementById('epubInput').click()}
+                      onClick={() => handleSeleccionarEpubStorage(epubsDisponibles[0].filename)}
                     >
-                      Subir archivo EPUB mwb
+                      Cargar {formatearIssueLegible(epubsDisponibles[0].issue)}
                     </Button>
-                  }
-                />
-              </div>
-            ) : semanasFiltradas.length === 0 ? (
-              <div className="bg-surface border border-border rounded-2xl py-10 px-6 text-center space-y-3 shadow-2xs">
-                <p className="text-sm font-medium text-text1">
-                  Ninguna semana coincide con los filtros aplicados
-                </p>
-                <p className="text-xs text-text3">
-                  Prueba limpiando el filtro de estado o la búsqueda de participante.
-                </p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setFiltroEstado('todas')
-                    setBusquedaParticipante('')
-                  }}
-                >
-                  Limpiar filtros
-                </Button>
-              </div>
-            ) : (
-              semanasFiltradas.map(s => {
-                const partesSemana = partes.filter(p => p.semana_id === s.id)
-                const asigSemana = asignaciones.filter(a =>
-                  partesSemana.some(p => p.id === a.parte_id)
-                )
-                const entry = estadoPorSemanaMap.get(s.id)
-                return (
-                  <div key={s.id} id={`programa-semana-${s.id}`}>
-                    <TarjetaSemanaDesktop
-                      semana={s}
-                      partes={partesSemana}
-                      asignaciones={asigSemana}
-                      personas={personas}
-                      historial={
-                        entry?.historial ||
-                        buildHistorialParaSemana(s.id, semanas, partes, asignaciones, historial)
-                      }
-                      estadoSemana={entry?.estado}
-                      onAsignar={handleAsignar}
-                      onQuitar={handleQuitarParticipante}
-                      onIntercambiar={handleIntercambiarTitularAyudante}
-                      onConfirmar={handleConfirmar}
-                      onConfirmarTodo={handleConfirmarTodo}
-                      onEliminarSemana={handleEliminarSemana}
-                      onLimpiarAsignaciones={handleLimpiarAsignacionesSemana}
-                      onCambiarEstadoRevision={handleCambiarEstadoRevisionSemana}
-                      expandida={!!expandedWeeks[s.id]}
-                      onToggleExpand={() => handleToggleExpand(s.id)}
-                      modoLectura={modoLectura}
-                      onRevisarSemana={setSemanaParaRevisar}
-                      onSugerirSemana={handleCompletarConSugerencias}
-                      evento={getEventoParaSemana(s, eventos)}
-                      impacto={getImpactoEventoSemana(s, eventos, config?.diaReunionEntreSemana, config?.diaReunionFinSemana)}
-                      config={config}
-                      highlightQuery={busquedaParticipante}
-                    />
-                  </div>
-                )
-              })
-            )}
-          </div>
+                  ) : null
+                }
+                secondaryAction={
+                  <Button
+                    variant={epubsDisponibles.length > 0 ? 'outline' : 'accent'}
+                    size="md"
+                    icon={Upload}
+                    loading={uploading}
+                    onClick={() => document.getElementById('epubInput').click()}
+                  >
+                    Subir archivo EPUB mwb
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <div
+              className={`transition-opacity duration-200 ${
+                uploading ? 'opacity-30 filter grayscale-[50%]' : ''
+              }`}
+            >
+              <ProgramaSplitPaneView
+                semanasPrograma={semanasPrograma}
+                semanasFiltradas={semanasFiltradas}
+                partes={partes}
+                asignaciones={asignaciones}
+                personas={personas}
+                historial={historial}
+                estadoPorSemanaMap={estadoPorSemanaMap}
+                resumenProgresoPrograma={resumenProgresoPrograma}
+                eventos={eventos}
+                config={config}
+                modoLectura={modoLectura}
+                filtroEstado={filtroEstado}
+                setFiltroEstado={setFiltroEstado}
+                busquedaParticipante={busquedaParticipante}
+                setBusquedaParticipante={setBusquedaParticipante}
+                selectedWeekId={activeSplitWeekId}
+                onSelectWeek={handleSelectSplitWeek}
+                onAsignar={handleAsignar}
+                onQuitar={handleQuitarParticipante}
+                onIntercambiar={handleIntercambiarTitularAyudante}
+                onConfirmar={handleConfirmar}
+                onConfirmarTodo={handleConfirmarTodo}
+                onEliminarSemana={handleEliminarSemana}
+                onLimpiarAsignaciones={handleLimpiarAsignacionesSemana}
+                onCambiarEstadoRevision={handleCambiarEstadoRevisionSemana}
+                onCambiarEstadoRevisionPrograma={handleCambiarEstadoRevisionPrograma}
+                savingRevisionPrograma={savingRevisionPrograma}
+                onRevisarSemana={setSemanaParaRevisar}
+                onSugerirSemana={handleCompletarConSugerencias}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -2905,7 +2614,7 @@ export default function Programa() {
                   const saltarASemana = () => {
                     setVistaTab('semanas')
                     setFiltroEstado('todas')
-                    setExpandedWeeks(prev => ({ ...prev, [s.id]: true }))
+                    setSelectedSplitWeekId(s.id)
                     setTimeout(() => {
                       document
                         .getElementById(`programa-semana-${s.id}`)
@@ -3020,7 +2729,7 @@ export default function Programa() {
 
       {/* TOAST PERSISTENTE AL COMPLETAR EL PROGRAMA AL 100% */}
       {toastProgramaCompleto && (
-        <div className="fixed bottom-6 right-6 z-50 max-w-sm w-full animate-slide-up select-none">
+        <div className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-50 max-w-sm w-[calc(100vw-2rem)] sm:w-full animate-slide-up select-none">
           <div className="bg-gradient-to-r from-emerald-500/15 via-emerald-500/5 to-surface/95 dark:to-zinc-900/95 backdrop-blur-md border border-emerald-500/30 dark:border-emerald-500/25 rounded-2xl p-4 shadow-xl shadow-emerald-500/10 dark:shadow-emerald-950/30 flex flex-col gap-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -3121,77 +2830,6 @@ export default function Programa() {
         loading={isRemovingParticipant}
         onConfirmChoice={handleConfirmarModalQuitarSmt}
       />
-
-      {/* BOTÓN FLOTANTE S-140 AL HACER SCROLL */}
-      {mostrarFabS140 && semanas.length > 0 && (
-        <div className="fixed bottom-6 right-6 z-40 animate-fade-in" ref={menuS140FabRef}>
-          {menuS140FabOpen && (
-            <div className="absolute bottom-full right-0 mb-2 w-60 bg-surface dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-2xl p-1.5 animate-fade-in">
-              <button
-                type="button"
-                onClick={handleAbrirVistaS140}
-                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-left text-text1 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 transition-colors cursor-pointer"
-              >
-                <Printer className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <div className="flex flex-col">
-                  <span className="font-semibold text-text1">Vista PDF nativa</span>
-                  <span className="text-[10px] text-text3 font-normal">Vectorial, 2 semanas por pág.</span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuS140FabOpen(false)
-                  handleGenerarDocx('auto')
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-left text-text2 hover:text-text1 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 transition-colors cursor-pointer mt-0.5"
-              >
-                <FileDown className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                <div className="flex flex-col">
-                  <span className="font-semibold text-text1">Descargar Word (.docx)</span>
-                  <span className="text-[10px] text-text3 font-normal">Formato dinámico (2 sem. por pág.)</span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuS140FabOpen(false)
-                  handleGenerarDocx('clasico')
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-xs font-medium rounded-lg text-left text-text3 hover:text-text1 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 transition-colors cursor-pointer mt-0.5"
-              >
-                <FileDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                <div className="flex flex-col">
-                  <span className="font-medium text-text2 text-[11px]">Plantilla clásica (Respaldo)</span>
-                  <span className="text-[9.5px] text-text3 font-normal">Plantilla fija de 9 semanas</span>
-                </div>
-              </button>
-            </div>
-          )}
-
-          <div className="inline-flex items-center shadow-2xl rounded-full overflow-hidden">
-            <button
-              type="button"
-              onClick={handleAbrirVistaS140}
-              title="Abrir vista nativa S-140 y generar PDF"
-              className="flex items-center gap-2 px-4 py-3 bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white text-xs font-semibold transition-all duration-200 cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Vista S-140 / PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMenuS140FabOpen(prev => !prev)}
-              title="Opciones de exportación S-140"
-              className="px-2.5 py-3 bg-emerald-800 hover:bg-emerald-900 border-l border-emerald-600/50 text-white transition-all duration-200 cursor-pointer"
-            >
-              <ChevronUp className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
 
       <Toast toast={toast} onDismiss={dismiss} />
       <ConfirmDialog {...confirmProps} />

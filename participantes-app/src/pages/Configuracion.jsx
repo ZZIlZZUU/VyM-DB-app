@@ -1059,6 +1059,7 @@ export default function Configuracion({ onNavigate, initialTab }) {
             diaReunionEntreSemana={form.diaReunionEntreSemana}
             diaReunionFinSemana={form.diaReunionFinSemana}
             rol="admin"
+            onNavigate={onNavigate}
           />
         </ErrorBoundary>
       )}

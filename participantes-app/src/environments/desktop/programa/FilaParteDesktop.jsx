@@ -9,8 +9,8 @@ import { Button } from '../../../components/ui/Button'
 import { Badge } from '../../../components/ui/Badge'
 import PersonaSelectorDesktop from './PersonaSelectorDesktop'
 
-const GRID_EDIT = 'grid-cols-1 md:grid-cols-[64px_minmax(190px,1fr)_minmax(285px,350px)_128px]'
-const GRID_READ = 'grid-cols-1 sm:grid-cols-[64px_minmax(190px,1fr)_minmax(250px,310px)]'
+const GRID_EDIT = 'grid-cols-1 @[680px]:grid-cols-[56px_minmax(0,1fr)_minmax(240px,320px)_auto]'
+const GRID_READ = 'grid-cols-1 @[560px]:grid-cols-[56px_minmax(0,1fr)_minmax(210px,280px)]'
 
 export default function FilaParteDesktop({
   parte,
@@ -239,11 +239,11 @@ export default function FilaParteDesktop({
   return (
     <div
       id={`parte-${parte.id}`}
-      className={`grid gap-3 py-2.5 px-2 -mx-2 rounded-xl border-b border-border/60 last:border-0 items-center transition-all ${
+      className={`grid gap-3 py-2.5 px-2.5 rounded-xl border-b border-border/60 last:border-0 items-center transition-all ${
         modoLectura ? GRID_READ : GRID_EDIT
       } ${
         matchesHighlight
-          ? 'bg-accent-muted-bg/60 ring-1 ring-accent-muted-border'
+          ? 'bg-accent-muted-bg/60 ring-1 ring-inset ring-accent-muted-border'
           : necesitaReconfirmar
             ? 'bg-amber-bg/40 border-l-2 border-l-amber'
             : 'hover:bg-surface-alt/30'
@@ -489,7 +489,7 @@ export default function FilaParteDesktop({
           </div>
 
           {/* Botón de Confirmación */}
-          <div className="flex items-center justify-end">
+          <div className="flex items-center justify-start @[680px]:justify-end shrink-0">
             {principal?.clave ? (
               <Button
                 variant={

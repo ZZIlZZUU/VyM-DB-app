@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useContext } from 'react'
+import { QueryClientContext } from '@tanstack/react-query'
 import {
   ChevronLeft,
   ChevronRight,
@@ -7,57 +8,59 @@ import {
   Plus,
   Trash2,
   Briefcase,
-  AlertTriangle,
   Clock,
-  CalendarCheck,
   AlignLeft,
   Tag,
   ArrowRight,
-  Check,
-  Shield,
   Eye,
+  Sparkles,
+  BookOpen,
+  ShieldCheck,
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react'
-import { supabase } from '../lib/supabase'
+import {
+  useSemanasQuery,
+  usePartesQuery,
+  useAsignacionesQuery,
+  usePersonasQuery,
+  useParticipacionesQuery,
+} from '../core/queries/useAppQueries'
+import { queryClient as fallbackQueryClient } from '../core/queryClient'
+import { useConfiguracion } from '../hooks/useConfiguracion'
+import { useEventosReunion } from '../hooks/useEventosReunion'
+import { useToast } from '../hooks/useToast'
+import { useConfirm } from '../hooks/useConfirm'
+import {
+  MESES,
+  MESES_ABBR,
+  formatFechaLegible,
+  formatRangoSemanaPrograma,
+  addDaysIso,
+  inferirAfectaReunion,
+  getHoyLocalIso,
+} from '../lib/fechas'
+import { formatHora12 } from '../lib/horarios'
+import { buildSemanasConParticipaciones } from '../lib/semanasFallback'
+import {
+  ESTADO_REVISION_META,
+  normalizarEstadoRevision,
+} from '../lib/conflictosRotacion'
+import {
+  agruparGridEnSemanas,
+  clasificarEventosAgenda,
+} from '../lib/semanalResumen'
+import Toast from './Toast'
+import ConfirmDialog from './ConfirmDialog'
 import { Button } from './ui/Button'
 import { Badge } from './ui/Badge'
 import { Select } from './ui/Select'
 import { Sheet } from './ui/Sheet'
 import { EmptyState } from './ui/EmptyState'
 import { TimePickerModal } from './ui/TimePickerModal'
-import Toast from './Toast'
-import { useToast } from '../hooks/useToast'
-import { useConfiguracion } from '../hooks/useConfiguracion'
-import { useEventosReunion } from '../hooks/useEventosReunion'
-import { formatHora12 } from '../lib/horarios'
-import {
-  formatFechaLegible,
-  addDaysIso,
-  inferirAfectaReunion,
-} from '../lib/fechas'
 
-const MESES = [
-  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
-]
-
-const MESES_CORTOS = [
-  'ene', 'feb', 'mar', 'abr', 'may', 'jun',
-  'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
-]
-
-const DIAS_SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
-const DIAS_SEMANA_CORTOS_JS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
-
-const DIA_SEMANA_MAP = {
-  'Lunes': 1,
-  'Martes': 2,
-  'Miércoles': 3,
-  'Jueves': 4,
-  'Viernes': 5,
-  'Sábado': 6,
-  'Domingo': 0,
-}
-
+// eslint-disable-next-line react-refresh/only-export-components
 export const TIPOS_EVENTO_DEFAULT = [
   {
     id: 'visita_sc',
@@ -109,14 +112,93 @@ export const TIPOS_EVENTO_DEFAULT = [
   },
 ]
 
+const DIAS_SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
+const DIAS_SEMANA_CORTOS_JS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
+
+const DIA_SEMANA_MAP = {
+  Lunes: 1,
+  Martes: 2,
+  Miércoles: 3,
+  Jueves: 4,
+  Viernes: 5,
+  Sábado: 6,
+  Domingo: 0,
+}
+
+const FILTROS_EVENTO = [
+  { id: 'ALL', label: 'Todos', dot: null },
+  { id: 'visitas', label: 'Visitas', dot: 'bg-emerald-500' },
+  { id: 'asambleas', label: 'Asambleas', dot: 'bg-purple-500' },
+  { id: 'cambios', label: 'Traslados / Cancel.', dot: 'bg-amber-500' },
+]
+
+function matchesFiltroEvento(evt, filtroId) {
+  if (!evt || filtroId === 'ALL') return true
+  if (filtroId === 'visitas') {
+    return evt.tipo_evento === 'visita_sc' || evt.tipo_evento === 'visita_sucursal'
+  }
+  if (filtroId === 'asambleas') {
+    return (
+      evt.tipo_evento === 'asamblea_circuito' ||
+      evt.tipo_evento === 'asamblea_regional'
+    )
+  }
+  if (filtroId === 'cambios') {
+    return (
+      evt.tipo_evento === 'reunion_desplazada' ||
+      evt.tipo_evento === 'reunion_cancelada'
+    )
+  }
+  return true
+}
+
 function formatFechaCortaNotion(isoStr) {
   if (!isoStr) return 'Seleccionar fecha'
   const [y, m, d] = String(isoStr).slice(0, 10).split('-').map(Number)
   if (!y || !m || !d) return isoStr
   const dt = new Date(y, m - 1, d)
   const diaSem = DIAS_SEMANA_CORTOS_JS[dt.getDay()]
-  const mesNom = MESES_CORTOS[m - 1]
+  const mesNom = MESES_ABBR[m - 1]
   return `${diaSem}, ${d} ${mesNom} ${y}`
+}
+
+function formatDateLocal(d) {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function getDiaSemanaNorm(jsDay) {
+  return jsDay === 0 ? 6 : jsDay - 1
+}
+
+function getMetaTipo(tipoId, tiposEvento = TIPOS_EVENTO_DEFAULT) {
+  return (
+    tiposEvento.find(t => t.id === tipoId) ||
+    TIPOS_EVENTO_DEFAULT.find(t => t.id === tipoId) || {
+      label: tipoId,
+      shortLabel: tipoId,
+      color: 'neutral',
+      dotClass: 'bg-zinc-400',
+    }
+  )
+}
+
+function getEventPillStyle(tipoEvento) {
+  if (tipoEvento === 'visita_sc' || tipoEvento === 'visita_sucursal') {
+    return 'bg-emerald-500/12 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 border-l-[3px] border-l-emerald-500 hover:bg-emerald-500/20'
+  }
+  if (tipoEvento === 'asamblea_regional') {
+    return 'bg-sky-500/14 dark:bg-sky-500/18 text-sky-900 dark:text-sky-200 border-l-[3px] border-l-sky-500 hover:bg-sky-500/25'
+  }
+  if (tipoEvento === 'reunion_desplazada') {
+    return 'bg-amber-500/12 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 border-l-[3px] border-l-amber-500 hover:bg-amber-500/20'
+  }
+  if (tipoEvento === 'reunion_cancelada') {
+    return 'bg-red-500/12 dark:bg-red-500/15 text-red-900 dark:text-red-200 border-l-[3px] border-l-red-500 hover:bg-red-500/20'
+  }
+  return 'bg-purple-500/12 dark:bg-purple-500/15 text-purple-900 dark:text-purple-200 border-l-[3px] border-l-purple-500 hover:bg-purple-500/20'
 }
 
 export function CalendarioEventos({
@@ -124,15 +206,17 @@ export function CalendarioEventos({
   semanas: propSemanas,
   diaReunionEntreSemana: propDiaEntre,
   diaReunionFinSemana: propDiaFin,
-  onCrearEvento,
-  onEditarEvento,
-  onEliminarEvento,
+  config: propConfig,
   tiposEvento = TIPOS_EVENTO_DEFAULT,
   standalone = false,
   rol = 'admin',
-  config: propConfig,
   readOnly = false,
+  onNavigate,
 }) {
+  const ctxClient = useContext(QueryClientContext)
+  const resolvedClient = ctxClient || fallbackQueryClient
+  const queriesEnabled = Boolean(ctxClient)
+
   const { config: hookConfig } = useConfiguracion()
   const {
     eventos: hookEventos,
@@ -140,36 +224,49 @@ export function CalendarioEventos({
     guardarEvento,
     eliminarEvento,
   } = useEventosReunion()
+  const { data: hookSemanas = [] } = useSemanasQuery({ enabled: queriesEnabled }, resolvedClient)
+  const { data: partes = [] } = usePartesQuery({ enabled: queriesEnabled }, resolvedClient)
+  const { data: asignaciones = [] } = useAsignacionesQuery({ enabled: queriesEnabled }, resolvedClient)
+  const { data: personas = [] } = usePersonasQuery({ enabled: queriesEnabled }, resolvedClient)
+  const { data: participaciones = [] } = useParticipacionesQuery({ enabled: queriesEnabled }, resolvedClient)
+
   const { toast, success, error: toastError } = useToast()
+  const { confirm, confirmProps } = useConfirm()
 
   const activeConfig = propConfig || hookConfig
   const rawEventos = propEventos ?? hookEventos
-  const eventos = Array.isArray(rawEventos) ? rawEventos : []
+  const eventos = useMemo(
+    () => (Array.isArray(rawEventos) ? rawEventos.filter(Boolean) : []),
+    [rawEventos]
+  )
+  const semanas = useMemo(
+    () =>
+      Array.isArray(propSemanas) && propSemanas.length > 0
+        ? propSemanas
+        : Array.isArray(hookSemanas)
+        ? hookSemanas
+        : [],
+    [propSemanas, hookSemanas]
+  )
+  const canEdit = !readOnly && rol === 'admin'
+  const hoyIso = getHoyLocalIso()
+
   const diaReunionEntreSemana = propDiaEntre || activeConfig?.diaReunionEntreSemana || 'Martes'
   const diaReunionFinSemana = propDiaFin || activeConfig?.diaReunionFinSemana || 'Sábado'
-
-  const [fetchedSemanas, setFetchedSemanas] = useState([])
-  useEffect(() => {
-    if (Array.isArray(propSemanas) && propSemanas.length > 0) return
-    supabase
-      .from('programa_semanas')
-      .select('id, fecha_inicio, fecha_fin, mes, anio')
-      .order('fecha_inicio', { ascending: false })
-      .then(({ data }) => {
-        if (data) setFetchedSemanas(data)
-      })
-  }, [propSemanas])
-
-  const rawSemanas = (Array.isArray(propSemanas) && propSemanas.length > 0) ? propSemanas : fetchedSemanas
-  const semanas = Array.isArray(rawSemanas) ? rawSemanas : []
-  const canEdit = !readOnly && rol === 'admin'
+  const horaEntreLabel = formatHora12(activeConfig?.horaReunionEntreSemana || '19:30')
+  const horaFinLabel = formatHora12(activeConfig?.horaReunionFinSemana || '18:00')
 
   const [currentDate, setCurrentDate] = useState(() => new Date())
   const [vistaModo, setVistaModo] = useState('calendario') // 'calendario' | 'lista'
+  const [filtroTipo, setFiltroTipo] = useState('ALL')
+  const [mostrarS140, setMostrarS140] = useState(true)
+  const [selectedWeekMonday, setSelectedWeekMonday] = useState(null)
+  const [mostrarPasados, setMostrarPasados] = useState(false)
 
-  // Estado interno del Side-Sheet estilo Notion Calendar
+  // Side-sheet crear/editar evento
   const [sheetOpen, setSheetOpen] = useState(false)
   const [editingEvento, setEditingEvento] = useState(null)
+  const [timePickerOpen, setTimePickerOpen] = useState(false)
   const [eventoForm, setEventoForm] = useState({
     semana_id: '',
     tipo_evento: 'visita_sc',
@@ -182,56 +279,238 @@ export function CalendarioEventos({
     nombre_visitante: '',
     oracion_visitante: true,
   })
-  const [timePickerOpen, setTimePickerOpen] = useState(false)
 
   const anio = currentDate.getFullYear()
   const mesIndex = currentDate.getMonth()
 
-  function prevMonth() {
-    setCurrentDate(new Date(anio, mesIndex - 1, 1))
-  }
-  function nextMonth() {
-    setCurrentDate(new Date(anio, mesIndex + 1, 1))
-  }
-  function goToday() {
-    setCurrentDate(new Date())
-  }
+  const aniosDisponibles = useMemo(() => {
+    const currentY = new Date().getFullYear()
+    const set = new Set([currentY - 1, currentY, currentY + 1, currentY + 2])
+    semanas.forEach(s => {
+      const y = s.anio ? Number(s.anio) : Number(String(s.fecha_inicio || '').slice(0, 4))
+      if (y) set.add(y)
+    })
+    eventos.forEach(e => {
+      const y = Number(String(e.fecha_efectiva || e.fecha_original || '').slice(0, 4))
+      if (y) set.add(y)
+    })
+    return Array.from(set).sort((a, b) => a - b)
+  }, [semanas, eventos])
 
-  function getDiaSemanaNorm(jsDay) {
-    return jsDay === 0 ? 6 : jsDay - 1
-  }
+  const eventosFiltrados = useMemo(
+    () => eventos.filter(e => matchesFiltroEvento(e, filtroTipo)),
+    [eventos, filtroTipo]
+  )
 
-  function formatDateLocal(d) {
-    const y = d.getFullYear()
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    const day = String(d.getDate()).padStart(2, '0')
-    return `${y}-${m}-${day}`
-  }
+  const semanasUnificadas = useMemo(
+    () => buildSemanasConParticipaciones(semanas, participaciones),
+    [semanas, participaciones]
+  )
+
+  const diasGrid = useMemo(() => {
+    const primerDiaMes = new Date(anio, mesIndex, 1)
+    const ultimoDiaMes = new Date(anio, mesIndex + 1, 0)
+    const totalDiasMes = ultimoDiaMes.getDate()
+    const diaSemanaInicio = getDiaSemanaNorm(primerDiaMes.getDay())
+    const dias = []
+
+    const ultimoDiaMesAnt = new Date(anio, mesIndex, 0).getDate()
+    for (let i = diaSemanaInicio - 1; i >= 0; i--) {
+      const d = ultimoDiaMesAnt - i
+      const dateObj = new Date(anio, mesIndex - 1, d)
+      dias.push({
+        numero: d,
+        iso: formatDateLocal(dateObj),
+        dateObj,
+        esMesActual: false,
+        esHoy: false,
+      })
+    }
+
+    for (let d = 1; d <= totalDiasMes; d++) {
+      const dateObj = new Date(anio, mesIndex, d)
+      const iso = `${anio}-${String(mesIndex + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+      dias.push({
+        numero: d,
+        iso,
+        dateObj,
+        esMesActual: true,
+        esHoy: iso === hoyIso,
+      })
+    }
+
+    const resto = (7 - (dias.length % 7)) % 7
+    for (let d = 1; d <= resto; d++) {
+      const dateObj = new Date(anio, mesIndex + 1, d)
+      dias.push({
+        numero: d,
+        iso: formatDateLocal(dateObj),
+        dateObj,
+        esMesActual: false,
+        esHoy: false,
+      })
+    }
+
+    return dias
+  }, [anio, mesIndex, hoyIso])
+
+  const filasSemanales = useMemo(
+    () =>
+      agruparGridEnSemanas({
+        diasGrid,
+        semanas,
+        semanasUnificadas,
+        eventos,
+        partes,
+        asignaciones,
+        historial: [],
+        config: activeConfig,
+        personas,
+        hoyIso,
+      }),
+    [diasGrid, semanas, semanasUnificadas, eventos, partes, asignaciones, activeConfig, personas, hoyIso]
+  )
+
+  const selectedRow = useMemo(() => {
+    if (filasSemanales.length === 0) return null
+    if (selectedWeekMonday) {
+      const match = filasSemanales.find(f => f.mondayIso === selectedWeekMonday)
+      if (match) return match
+    }
+    return (
+      filasSemanales.find(f => f.esSemanaActual) ||
+      filasSemanales.find(f => f.semanaPrograma) ||
+      filasSemanales[0]
+    )
+  }, [filasSemanales, selectedWeekMonday])
+
+  // Roles clave de la semana seleccionada para vista rápida en el inspector
+  const rolesClaveSelected = useMemo(() => {
+    const sem = selectedRow?.semanaPrograma
+    if (!sem) return null
+    const partesSem = partes.filter(p => p.semana_id === sem.id)
+    const getNombreRol = tipo => {
+      const p = partesSem.find(item => item.tipo_asignacion === tipo)
+      if (!p) return null
+      const asig = asignaciones.find(a => a.parte_id === p.id && a.rol === 'principal')
+      if (!asig?.clave) return null
+      return personas.find(per => per.clave === asig.clave)?.nombre || null
+    }
+    return {
+      presidente: getNombreRol('P'),
+      tesoros: getNombreRol('TB'),
+      ebc: selectedRow.impacto?.esVisita
+        ? `${selectedRow.impacto.nombreVisitante} (Visitante)`
+        : getNombreRol('EBC_CON'),
+    }
+  }, [selectedRow, partes, asignaciones, personas])
+
+  const agendaClasificada = useMemo(
+    () => clasificarEventosAgenda(eventosFiltrados, hoyIso),
+    [eventosFiltrados, hoyIso]
+  )
+
+  const proximosResumen = useMemo(
+    () => clasificarEventosAgenda(eventos, hoyIso).proximos.slice(0, 5),
+    [eventos, hoyIso]
+  )
 
   function findSemanaForIso(iso) {
     if (!iso || !semanas?.length) return null
     return semanas.find(s => iso >= s.fecha_inicio && iso <= s.fecha_fin) || null
   }
 
-  // Abrir Side-Sheet para crear evento
+  function findSemanaForEvento(evt) {
+    if (!evt) return null
+    if (evt.semana_id) {
+      const byId = semanas.find(s => s.id === evt.semana_id)
+      if (byId) return byId
+    }
+    const baseIso = String(evt.fecha_efectiva || evt.fecha_original || '').slice(0, 10)
+    if (!baseIso) return null
+    if (evt.tipo_evento === 'asamblea_regional') {
+      return (
+        findSemanaForIso(baseIso) ||
+        findSemanaForIso(addDaysIso(baseIso, 1)) ||
+        findSemanaForIso(addDaysIso(baseIso, 2))
+      )
+    }
+    return findSemanaForIso(baseIso)
+  }
+
+  function getEventosParaDia(iso, dateObj) {
+    if (!dateObj || eventosFiltrados.length === 0) return []
+    const numDiaJS = dateObj.getDay()
+    const numEntreSemana = DIA_SEMANA_MAP[diaReunionEntreSemana] ?? 2
+    const numFinSemana = DIA_SEMANA_MAP[diaReunionFinSemana] ?? 6
+    const esDiaReunion = numDiaJS === numEntreSemana || numDiaJS === numFinSemana
+    const resultados = []
+
+    for (const evt of eventosFiltrados) {
+      if (evt.tipo_evento === 'asamblea_regional') {
+        const startIso = evt.fecha_efectiva || evt.fecha_original
+        if (startIso) {
+          if (iso === startIso) {
+            resultados.push({ evt, spanPos: 'start', diaIndice: 1, totalDias: 3 })
+          } else if (iso === addDaysIso(startIso, 1)) {
+            resultados.push({ evt, spanPos: 'middle', diaIndice: 2, totalDias: 3 })
+          } else if (iso === addDaysIso(startIso, 2)) {
+            resultados.push({ evt, spanPos: 'end', diaIndice: 3, totalDias: 3 })
+          }
+          continue
+        }
+      }
+
+      if (evt.fecha_efectiva === iso) {
+        resultados.push({ evt, spanPos: 'single', diaIndice: 1, totalDias: 1 })
+        continue
+      }
+      if (evt.fecha_original === iso && !evt.fecha_efectiva) {
+        resultados.push({ evt, spanPos: 'single', diaIndice: 1, totalDias: 1 })
+        continue
+      }
+      if (evt.semana_id && !evt.fecha_efectiva && !evt.fecha_original) {
+        const sem = semanas.find(s => s.id === evt.semana_id)
+        if (sem && sem.fecha_inicio && sem.fecha_fin) {
+          const dentro = iso >= sem.fecha_inicio && iso <= sem.fecha_fin
+          if (dentro && (esDiaReunion || iso === sem.fecha_inicio)) {
+            resultados.push({ evt, spanPos: 'single', diaIndice: 1, totalDias: 1 })
+          }
+        }
+      }
+    }
+    return resultados
+  }
+
+  function handleSaltarAFecha(isoStr) {
+    if (!isoStr) return
+    const [y, m, d] = String(isoStr).slice(0, 10).split('-').map(Number)
+    if (!y || !m || !d) return
+    const dt = new Date(y, m - 1, d)
+    setCurrentDate(new Date(y, m - 1, 1))
+    const day = dt.getDay()
+    const diffToMon = day === 0 ? -6 : 1 - day
+    setSelectedWeekMonday(addDaysIso(String(isoStr).slice(0, 10), diffToMon))
+    setVistaModo('calendario')
+  }
+
   function handleOpenCrear(initData = {}) {
     if (!canEdit) return
-    if (onCrearEvento) {
-      onCrearEvento(initData)
-      return
-    }
-    const hoyIso = formatDateLocal(new Date())
     const fechaClick = initData.fecha_efectiva || initData.fecha_original || hoyIso
     const semMatch = initData.semana_id
       ? semanas.find(s => s.id === initData.semana_id)
       : findSemanaForIso(fechaClick)
 
-    // Si hacen clic en sábado/viernes/domingo sugerir asamblea o visita según el día
     const [y, m, d] = fechaClick.split('-').map(Number)
     const dayOfWeek = new Date(y, m - 1, d).getDay()
     const numFin = DIA_SEMANA_MAP[diaReunionFinSemana] ?? 6
-
-    const tipoDefault = initData.tipo_evento || (dayOfWeek === 5 ? 'asamblea_regional' : dayOfWeek === numFin ? 'asamblea_circuito' : 'visita_sc')
+    const tipoDefault =
+      initData.tipo_evento ||
+      (dayOfWeek === 5
+        ? 'asamblea_regional'
+        : dayOfWeek === numFin
+        ? 'asamblea_circuito'
+        : 'visita_sc')
     const opt = tiposEvento.find(t => t.id === tipoDefault) || tiposEvento[0]
     const afectaAuto = inferirAfectaReunion(
       tipoDefault,
@@ -246,22 +525,22 @@ export function CalendarioEventos({
       tipo_evento: tipoDefault,
       titulo_evento: opt?.label || 'Visita del Superintendente de Circuito',
       fecha_original: fechaClick,
-      fecha_efectiva: tipoDefault === 'reunion_desplazada' ? addDaysIso(fechaClick, 1) : fechaClick,
+      fecha_efectiva:
+        tipoDefault === 'reunion_desplazada' ? addDaysIso(fechaClick, 1) : fechaClick,
       hora_efectiva: '',
       afecta_reunion: afectaAuto,
       descripcion: '',
-      nombre_visitante: tipoDefault === 'visita_sc' ? (activeConfig?.nombreSuperintendenteCircuito || '') : '',
+      nombre_visitante:
+        tipoDefault === 'visita_sc'
+          ? activeConfig?.nombreSuperintendenteCircuito || ''
+          : '',
       oracion_visitante: true,
     })
     setSheetOpen(true)
   }
 
-  // Abrir Side-Sheet para ver o editar evento
   function handleOpenEditar(evt) {
-    if (onEditarEvento && canEdit) {
-      onEditarEvento(evt)
-      return
-    }
+    if (!evt) return
     const baseFecha = evt.fecha_original || evt.fecha_efectiva || ''
     const afectaAuto = inferirAfectaReunion(
       evt.tipo_evento,
@@ -278,7 +557,9 @@ export function CalendarioEventos({
       fecha_efectiva: evt.fecha_efectiva || evt.fecha_original || '',
       hora_efectiva: evt.hora_efectiva || '',
       afecta_reunion: evt.afecta_reunion || afectaAuto,
-      descripcion: evt.descripcion ? evt.descripcion.replace(/\[VISITANTE:[^\]]+\]/, '').trim() : '',
+      descripcion: evt.descripcion
+        ? evt.descripcion.replace(/\[VISITANTE:[^\]]+\]/, '').trim()
+        : '',
       nombre_visitante: evt.nombre_visitante || '',
       oracion_visitante: evt.oracion_visitante !== false,
     })
@@ -293,9 +574,9 @@ export function CalendarioEventos({
       toastError('Indica un título para el evento.')
       return
     }
-
     if (
-      (eventoForm.tipo_evento === 'visita_sc' || eventoForm.tipo_evento === 'visita_sucursal') &&
+      (eventoForm.tipo_evento === 'visita_sc' ||
+        eventoForm.tipo_evento === 'visita_sucursal') &&
       !eventoForm.nombre_visitante?.trim()
     ) {
       toastError('Indica el nombre del orador visitante.')
@@ -317,7 +598,8 @@ export function CalendarioEventos({
     const semMatch =
       findSemanaForIso(fechaBase) ||
       (eventoForm.tipo_evento === 'asamblea_regional'
-        ? findSemanaForIso(addDaysIso(fechaBase, 1)) || findSemanaForIso(addDaysIso(fechaBase, 2))
+        ? findSemanaForIso(addDaysIso(fechaBase, 1)) ||
+          findSemanaForIso(addDaysIso(fechaBase, 2))
         : null)
 
     const payload = {
@@ -343,11 +625,13 @@ export function CalendarioEventos({
 
   async function handleDeleteInternal(id, titulo) {
     if (!canEdit) return
-    if (onEliminarEvento) {
-      onEliminarEvento(id, titulo)
-      return
-    }
-    if (!window.confirm(`¿Eliminar el evento "${titulo}"?`)) return
+    const ok = await confirm({
+      title: '¿Eliminar evento?',
+      message: `Se eliminará "${titulo}" del calendario y dejará de afectar el programa S-140.`,
+      confirmText: 'Eliminar',
+      variant: 'danger',
+    })
+    if (!ok) return
     const res = await eliminarEvento(id)
     if (res.ok) {
       success('Evento eliminado.')
@@ -357,132 +641,6 @@ export function CalendarioEventos({
     }
   }
 
-  // Generar cuadrícula del mes
-  const diasGrid = useMemo(() => {
-    const primerDiaMes = new Date(anio, mesIndex, 1)
-    const ultimoDiaMes = new Date(anio, mesIndex + 1, 0)
-    const totalDiasMes = ultimoDiaMes.getDate()
-
-    const diaSemanaInicio = getDiaSemanaNorm(primerDiaMes.getDay()) // 0=Lun, 6=Dom
-    const dias = []
-
-    const ultimoDiaMesAnt = new Date(anio, mesIndex, 0).getDate()
-    for (let i = diaSemanaInicio - 1; i >= 0; i--) {
-      const d = ultimoDiaMesAnt - i
-      const dateObj = new Date(anio, mesIndex - 1, d)
-      const iso = formatDateLocal(dateObj)
-      dias.push({
-        numero: d,
-        iso,
-        dateObj,
-        esMesActual: false,
-        esHoy: false,
-      })
-    }
-
-    const hoyIso = formatDateLocal(new Date())
-    for (let d = 1; d <= totalDiasMes; d++) {
-      const dateObj = new Date(anio, mesIndex, d)
-      const iso = `${anio}-${String(mesIndex + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-      dias.push({
-        numero: d,
-        iso,
-        dateObj,
-        esMesActual: true,
-        esHoy: iso === hoyIso,
-      })
-    }
-
-    const resto = (7 - (dias.length % 7)) % 7
-    for (let d = 1; d <= resto; d++) {
-      const dateObj = new Date(anio, mesIndex + 1, d)
-      const iso = formatDateLocal(dateObj)
-      dias.push({
-        numero: d,
-        iso,
-        dateObj,
-        esMesActual: false,
-        esHoy: false,
-      })
-    }
-
-    return dias
-  }, [anio, mesIndex])
-
-  // Mapear eventos a fechas (incluyendo soporte de 3 días seguidos para Asamblea Regional)
-  function getEventosParaDia(iso, dateObj) {
-    if (!Array.isArray(eventos) || !dateObj) return []
-    const numDiaJS = dateObj.getDay()
-    const numEntreSemana = DIA_SEMANA_MAP[diaReunionEntreSemana] ?? 2
-    const numFinSemana = DIA_SEMANA_MAP[diaReunionFinSemana] ?? 6
-    const esDiaReunion = numDiaJS === numEntreSemana || numDiaJS === numFinSemana
-
-    const resultados = []
-
-    for (const evt of eventos) {
-      if (!evt) continue
-      // Caso especial: Asamblea Regional dura 3 días seguidos desde su fecha de inicio
-      if (evt.tipo_evento === 'asamblea_regional') {
-        const startIso = evt.fecha_efectiva || evt.fecha_original
-        if (startIso) {
-          const d1 = startIso
-          const d2 = addDaysIso(startIso, 1)
-          const d3 = addDaysIso(startIso, 2)
-          if (iso === d1) {
-            resultados.push({ evt, spanPos: 'start', diaIndice: 1, totalDias: 3 })
-            continue
-          }
-          if (iso === d2) {
-            resultados.push({ evt, spanPos: 'middle', diaIndice: 2, totalDias: 3 })
-            continue
-          }
-          if (iso === d3) {
-            resultados.push({ evt, spanPos: 'end', diaIndice: 3, totalDias: 3 })
-            continue
-          }
-          continue
-        }
-      }
-
-      // 1. Si tiene fecha efectiva exacta
-      if (evt.fecha_efectiva === iso) {
-        resultados.push({ evt, spanPos: 'single', diaIndice: 1, totalDias: 1 })
-        continue
-      }
-      // 2. Si tiene fecha original exacta y no fue desplazada
-      if (evt.fecha_original === iso && !evt.fecha_efectiva) {
-        resultados.push({ evt, spanPos: 'single', diaIndice: 1, totalDias: 1 })
-        continue
-      }
-
-      // 3. Fallback si solo tiene semana_id sin fecha específica
-      if (evt.semana_id && !evt.fecha_efectiva && !evt.fecha_original) {
-        const sem = semanas.find(s => s.id === evt.semana_id)
-        if (sem && sem.fecha_inicio && sem.fecha_fin) {
-          const dentroDeSemana = iso >= sem.fecha_inicio && iso <= sem.fecha_fin
-          if (dentroDeSemana && (esDiaReunion || iso === sem.fecha_inicio)) {
-            resultados.push({ evt, spanPos: 'single', diaIndice: 1, totalDias: 1 })
-          }
-        }
-      }
-    }
-
-    return resultados
-  }
-
-  function getMetaTipo(tipoId) {
-    return (
-      tiposEvento.find(t => t.id === tipoId) ||
-      TIPOS_EVENTO_DEFAULT.find(t => t.id === tipoId) || {
-        label: tipoId,
-        shortLabel: tipoId,
-        color: 'neutral',
-        dotClass: 'bg-zinc-400',
-      }
-    )
-  }
-
-  // Cálculo de impacto automático para mostrar en la sidesheet sin preguntas redundantes
   const fechaBaseForm =
     eventoForm.tipo_evento === 'reunion_desplazada'
       ? eventoForm.fecha_original || eventoForm.fecha_efectiva
@@ -508,102 +666,186 @@ export function CalendarioEventos({
     if (eventoForm.tipo_evento === 'asamblea_regional') {
       return `3 días seguidos · Cancela automáticamente ${etiquetaReunion}`
     }
-    if (eventoForm.tipo_evento === 'asamblea_circuito' || eventoForm.tipo_evento === 'reunion_cancelada') {
+    if (
+      eventoForm.tipo_evento === 'asamblea_circuito' ||
+      eventoForm.tipo_evento === 'reunion_cancelada'
+    ) {
       return `Cancela automáticamente ${etiquetaReunion}`
     }
     if (eventoForm.tipo_evento === 'reunion_desplazada') {
       return `Traslada ${etiquetaReunion} a la nueva fecha indicada`
     }
-    if (eventoForm.tipo_evento === 'visita_sc' || eventoForm.tipo_evento === 'visita_sucursal') {
-      return `Adapta el S-140 de la semana (Discurso de 30 min y omite EBC)`
+    if (
+      eventoForm.tipo_evento === 'visita_sc' ||
+      eventoForm.tipo_evento === 'visita_sucursal'
+    ) {
+      return 'Adapta el S-140 de la semana (Discurso de 30 min y omite EBC)'
     }
     return `Afecta ${etiquetaReunion}`
-  }, [eventoForm.tipo_evento, afectaAutoActual, diaReunionEntreSemana, diaReunionFinSemana])
+  }, [
+    eventoForm.tipo_evento,
+    afectaAutoActual,
+    diaReunionEntreSemana,
+    diaReunionFinSemana,
+  ])
 
-  const metaTipoSeleccionado = getMetaTipo(eventoForm.tipo_evento)
+  const metaTipoSeleccionado = getMetaTipo(eventoForm.tipo_evento, tiposEvento)
+
+  const renderBadgeSemana = row => {
+    if (!row.semanaPrograma) {
+      if (row.semanaFallback) {
+        return (
+          <Badge variant="info" size="xs">
+            Registros
+          </Badge>
+        )
+      }
+      return (
+        <span className="text-[10px] font-mono text-text3">Sin EPUB</span>
+      )
+    }
+
+    const est = row.estado
+    if (est?.esCancelada) {
+      return (
+        <Badge variant="purple" size="xs">
+          {row.impacto?.esAsamblea ? 'Asamblea' : 'Cancelada'}
+        </Badge>
+      )
+    }
+    if (est?.estadoRevision === 'verificada') {
+      return (
+        <Badge variant="success" size="xs" dot>
+          Verificada
+        </Badge>
+      )
+    }
+    if (!est || est.totalPartes === 0) {
+      return (
+        <Badge variant="neutral" size="xs">
+          Sin partes
+        </Badge>
+      )
+    }
+    const variant =
+      est.asignadas === est.totalPartes
+        ? 'success'
+        : est.asignadas > 0
+        ? 'warning'
+        : 'neutral'
+    return (
+      <Badge variant={variant} size="xs" dot={est.asignadas > 0}>
+        {est.asignadas}/{est.totalPartes}
+      </Badge>
+    )
+  }
 
   return (
-    <div className={standalone ? 'space-y-5 max-w-6xl mx-auto pb-14' : 'space-y-4'}>
+    <div className={standalone ? 'space-y-5 max-w-7xl mx-auto pb-14' : 'space-y-4'}>
       <Toast toast={toast} />
+      <ConfirmDialog {...confirmProps} />
 
-      {/* Encabezado cuando se abre desde la Sidebar como vista principal */}
+      {/* ── CABECERA (solo cuando se abre desde la Sidebar como vista principal) ── */}
       {standalone && (
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-4">
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="font-display text-2xl font-medium tracking-tight text-text1">
                 Calendario de la Congregación
               </h1>
-              {!canEdit && (
-                <Badge variant="neutral" size="sm" icon={Eye}>
-                  Vista de lectura
+              {canEdit ? (
+                <Badge variant="success" size="sm">
+                  <ShieldCheck className="w-3 h-3" />
+                  Modo administrador
+                </Badge>
+              ) : (
+                <Badge variant="neutral" size="sm">
+                  <Eye className="w-3 h-3" />
+                  Solo lectura
                 </Badge>
               )}
             </div>
             <p className="text-xs text-text2 mt-1">
-              Consulta las fechas de reunión ordinarias, visitas del Superintendente, asambleas y cambios de horario.
+              Haz clic en el carril de una semana para abrirla directo en Programa S-140, o selecciona un día para inspeccionar detalles y eventos.
             </p>
           </div>
         </div>
       )}
 
-      {/* Barra de Controles y Cabecera del Calendario */}
+      {/* ── BARRA DE NAVEGACIÓN, FILTROS Y TOGGLE DE VISTA ── */}
       <div className="rounded-2xl bg-surface border border-border shadow-2xs overflow-hidden">
-        <div className="px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/80">
-          {/* Izquierda: Mes / Año + Controles de navegación estilo Notion Calendar */}
-          <div className="flex items-center gap-3">
-            <h3 className="font-display text-lg font-medium text-text1 tracking-tight min-w-[145px]">
-              {MESES[mesIndex]} <span className="text-text3 font-normal">{anio}</span>
-            </h3>
+        <div className="px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border/80">
+          {/* Izquierda: Selector directo Mes/Año + ‹ Hoy › */}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="w-36 shrink-0">
+              <Select
+                size="sm"
+                aria-label="Seleccionar mes"
+                value={String(mesIndex)}
+                onChange={e =>
+                  setCurrentDate(new Date(anio, Number(e.target.value), 1))
+                }
+              >
+                {MESES.map((m, idx) => (
+                  <option key={m} value={String(idx)}>
+                    {m}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            <div className="w-24 shrink-0">
+              <Select
+                size="sm"
+                aria-label="Seleccionar año"
+                value={String(anio)}
+                onChange={e =>
+                  setCurrentDate(new Date(Number(e.target.value), mesIndex, 1))
+                }
+              >
+                {aniosDisponibles.map(y => (
+                  <option key={y} value={String(y)}>
+                    {y}
+                  </option>
+                ))}
+              </Select>
+            </div>
 
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={prevMonth}
+                onClick={() => setCurrentDate(new Date(anio, mesIndex - 1, 1))}
                 className="p-1.5 rounded-lg hover:bg-surface-alt text-text2 hover:text-text1 transition-colors cursor-pointer"
                 title="Mes anterior"
+                aria-label="Mes anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={ goToday }
+                onClick={() => {
+                  const ahora = new Date()
+                  setCurrentDate(ahora)
+                  setSelectedWeekMonday(null)
+                }}
                 className="px-2.5 py-1 text-xs font-medium rounded-lg hover:bg-surface-alt text-text2 hover:text-text1 transition-colors cursor-pointer"
               >
                 Hoy
               </button>
               <button
                 type="button"
-                onClick={nextMonth}
+                onClick={() => setCurrentDate(new Date(anio, mesIndex + 1, 1))}
                 className="p-1.5 rounded-lg hover:bg-surface-alt text-text2 hover:text-text1 transition-colors cursor-pointer"
                 title="Mes siguiente"
+                aria-label="Mes siguiente"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Derecha: Leyenda compacta + Toggle Vista + Nuevo Evento */}
-          <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-            <div className="hidden lg:flex items-center gap-3 text-[11px] text-text3 mr-2">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-xs bg-emerald-500" /> Visita
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-xs bg-purple-500" /> Circuito
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-xs bg-sky-500" /> Regional (3d)
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-xs bg-amber-500" /> Traslado
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-xs bg-red-500" /> Cancelada
-              </span>
-            </div>
-
-            {/* Toggle Vista Calendario / Lista */}
+          {/* Derecha: Toggle Mes / Agenda + Nuevo evento */}
+          <div className="flex items-center gap-2.5 justify-between lg:justify-end">
             <div className="inline-flex rounded-lg border border-border p-0.5 bg-surface-alt">
               <button
                 type="button"
@@ -613,10 +855,9 @@ export function CalendarioEventos({
                     ? 'bg-surface text-text1 shadow-2xs'
                     : 'text-text3 hover:text-text1'
                 }`}
-                title="Vista de cuadrícula mensual"
               >
                 <CalendarIcon className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Mes</span>
+                <span>Mes</span>
               </button>
               <button
                 type="button"
@@ -626,10 +867,9 @@ export function CalendarioEventos({
                     ? 'bg-surface text-text1 shadow-2xs'
                     : 'text-text3 hover:text-text1'
                 }`}
-                title="Vista de lista de eventos"
               >
                 <List className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Agenda ({eventos.length})</span>
+                <span>Agenda ({eventosFiltrados.length})</span>
               </button>
             </div>
 
@@ -638,7 +878,12 @@ export function CalendarioEventos({
                 variant="accent"
                 size="sm"
                 icon={Plus}
-                onClick={() => handleOpenCrear()}
+                onClick={() =>
+                  handleOpenCrear({
+                    fecha_efectiva: selectedRow?.mondayIso || hoyIso,
+                    semana_id: selectedRow?.semanaPrograma?.id || '',
+                  })
+                }
               >
                 Nuevo evento
               </Button>
@@ -646,531 +891,1054 @@ export function CalendarioEventos({
           </div>
         </div>
 
-        {/* ── MODO 1: CUADRÍCULA DE CALENDARIO ESTILO NOTION CALENDAR ── */}
-        {vistaModo === 'calendario' && (
-          <div>
-            {/* Cabecera días de semana */}
-            <div className="grid grid-cols-7 border-b border-border/80 bg-surface-alt/60 text-[11px] font-medium text-text3">
-              {DIAS_SEMANA.map((dia, idx) => (
-                <div
-                  key={dia}
-                  className={`py-2 px-2.5 text-right border-r border-border/60 last:border-r-0 ${
-                    idx >= 5 ? 'text-text3/70' : ''
+        {/* Sub-barra de filtros interactivos + Toggle S-140 */}
+        <div className="px-4 py-2.5 sm:px-5 bg-surface-alt/40 border-b border-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {FILTROS_EVENTO.map(f => {
+              const active = filtroTipo === f.id
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFiltroTipo(f.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
+                      : 'bg-surface text-text2 border-border hover:text-text1'
                   }`}
                 >
-                  {dia}
+                  {f.dot && <span className={`w-1.5 h-1.5 rounded-full ${f.dot}`} />}
+                  <span>{f.label}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          {vistaModo === 'calendario' && (
+            <label className="inline-flex items-center gap-2 text-[11px] text-text2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={mostrarS140}
+                onChange={e => setMostrarS140(e.target.checked)}
+                className="rounded text-accent focus:ring-accent cursor-pointer"
+              />
+              <span>Mostrar avance S-140 por semana</span>
+            </label>
+          )}
+        </div>
+
+        {/* ── MODO 1: CUADRÍCULA SEMANAL + INSPECTOR LATERAL ── */}
+        {vistaModo === 'calendario' ? (
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px]">
+            {/* Columna principal: Cuadrícula por semanas */}
+            <div className="min-w-0 xl:border-r border-border">
+              {/* Cabecera */}
+              <div className="grid grid-cols-7 sm:grid-cols-[112px_repeat(7,minmax(0,1fr))] border-b border-border/80 bg-surface-alt/60 text-[11px] font-medium text-text3">
+                <div className="hidden sm:flex items-center px-2.5 py-2 border-r border-border/60 font-mono text-[10px] uppercase tracking-wider">
+                  Semana
                 </div>
-              ))}
-            </div>
-
-            {/* Celdas de días: líneas limpias 1px sin doble borde ni glow en celda hoy */}
-            <div className="grid grid-cols-7 auto-rows-fr">
-              {diasGrid.map((dia, idx) => {
-                const evtsDia = getEventosParaDia(dia.iso, dia.dateObj)
-                const numDiaJS = dia.dateObj.getDay()
-                const numEntreSemana = DIA_SEMANA_MAP[diaReunionEntreSemana] ?? 2
-                const numFinSemana = DIA_SEMANA_MAP[diaReunionFinSemana] ?? 6
-                const esDiaReunion = numDiaJS === numEntreSemana || numDiaJS === numFinSemana
-                const esFinDeSemanaCol = (idx % 7) >= 5
-
-                // Si hay una asamblea, cancelación o traslado en este día de reunión, la reunión ordinaria queda reemplazada
-                const reunionSuspendidaHoy =
-                  esDiaReunion &&
-                  evtsDia.some(({ evt }) =>
-                    ['asamblea_regional', 'asamblea_circuito', 'reunion_cancelada'].includes(evt.tipo_evento)
-                  )
-
-                return (
+                {DIAS_SEMANA.map((dia, idx) => (
                   <div
-                    key={`${dia.iso}-${idx}`}
-                    onClick={() => {
-                      if (evtsDia.length > 0) {
-                        handleOpenEditar(evtsDia[0].evt)
-                      } else if (canEdit) {
-                        const sem = findSemanaForIso(dia.iso)
-                        handleOpenCrear({ fecha_efectiva: dia.iso, semana_id: sem?.id || '' })
-                      }
-                    }}
-                    className={`min-h-[96px] sm:min-h-[112px] p-1.5 sm:p-2 flex flex-col justify-between border-b border-r border-border/70 [&:nth-child(7n)]:border-r-0 transition-colors group ${
-                      canEdit || evtsDia.length > 0 ? 'cursor-pointer' : 'cursor-default'
-                    } ${
-                      !dia.esMesActual
-                        ? 'bg-surface-alt/50'
-                        : esFinDeSemanaCol
-                        ? 'bg-surface-alt/30 hover:bg-surface-alt/70'
-                        : 'bg-surface hover:bg-surface-alt/60'
+                    key={dia}
+                    className={`py-2 px-2 text-right border-r border-border/60 last:border-r-0 ${
+                      idx >= 5 ? 'text-text3/70' : ''
                     }`}
                   >
-                    {/* Cabecera de celda: Indicador sutil de reunión a la izquierda, número a la derecha (o viceversa) */}
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                      <span
-                        className={`text-xs font-mono leading-none rounded-md w-6 h-6 flex items-center justify-center transition-colors ${
-                          dia.esHoy
-                            ? 'bg-sky-500 text-white font-semibold'
-                            : dia.esMesActual
-                            ? 'text-text2 font-medium group-hover:text-text1'
-                            : 'text-zinc-300 dark:text-zinc-700'
-                        }`}
-                      >
-                        {dia.numero}
-                      </span>
-
-                      {esDiaReunion && dia.esMesActual && (
-                        <span
-                          className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded text-text3 transition-opacity ${
-                            reunionSuspendidaHoy
-                              ? 'line-through opacity-45'
-                              : 'bg-zinc-100/80 dark:bg-zinc-800/70'
-                          }`}
-                          title={
-                            reunionSuspendidaHoy
-                              ? 'Reunión ordinaria suspendida por evento'
-                              : 'Día ordinario de reunión'
-                          }
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              numDiaJS === numEntreSemana ? 'bg-emerald-500/75' : 'bg-indigo-400/75'
-                            }`}
-                          />
-                          <span className="hidden sm:inline">Reunión</span>
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Píldoras de Eventos en el día (con soporte multi-día para Asamblea Regional) */}
-                    <div className="space-y-1 my-0.5 flex-1 overflow-hidden">
-                      {evtsDia.map(({ evt, spanPos, diaIndice, totalDias }) => {
-                        const meta = getMetaTipo(evt.tipo_evento)
-                        const esVisita =
-                          evt.tipo_evento === 'visita_sc' || evt.tipo_evento === 'visita_sucursal'
-                        const esRegional = evt.tipo_evento === 'asamblea_regional'
-                        const nombreVis = evt.nombre_visitante
-
-                        const colorClasses = esVisita
-                          ? 'bg-emerald-500/12 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 border-l-[3px] border-l-emerald-500 hover:bg-emerald-500/20'
-                          : esRegional
-                          ? 'bg-sky-500/14 dark:bg-sky-500/18 text-sky-900 dark:text-sky-200 border-l-[3px] border-l-sky-500 hover:bg-sky-500/25'
-                          : evt.tipo_evento === 'reunion_desplazada'
-                          ? 'bg-amber-500/12 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 border-l-[3px] border-l-amber-500 hover:bg-amber-500/20'
-                          : evt.tipo_evento === 'reunion_cancelada'
-                          ? 'bg-red-500/12 dark:bg-red-500/15 text-red-900 dark:text-red-200 border-l-[3px] border-l-red-500 hover:bg-red-500/20'
-                          : 'bg-purple-500/12 dark:bg-purple-500/15 text-purple-900 dark:text-purple-200 border-l-[3px] border-l-purple-500 hover:bg-purple-500/20'
-
-                        const radiusClass =
-                          spanPos === 'start'
-                            ? 'rounded-l-md rounded-r-xs'
-                            : spanPos === 'middle'
-                            ? 'rounded-xs border-l-0'
-                            : spanPos === 'end'
-                            ? 'rounded-l-xs rounded-r-md border-l-0'
-                            : 'rounded-md'
-
-                        return (
-                          <div
-                            key={`${evt.id}-${diaIndice}`}
-                            onClick={e => {
-                              e.stopPropagation()
-                              handleOpenEditar(evt)
-                            }}
-                            className={`text-[10.5px] leading-tight px-1.5 py-1 font-medium truncate flex items-center justify-between gap-1 cursor-pointer transition-colors ${colorClasses} ${radiusClass}`}
-                            title={`${evt.titulo_evento}${nombreVis ? ` — ${nombreVis}` : ''}${
-                              totalDias > 1 ? ` (Día ${diaIndice} de ${totalDias})` : ''
-                            }`}
-                          >
-                            <span className="truncate">
-                              {nombreVis
-                                ? `${meta.shortLabel || meta.label}: ${nombreVis}`
-                                : evt.titulo_evento}
-                            </span>
-                            {totalDias > 1 && (
-                              <span className="text-[9px] font-mono opacity-75 shrink-0">
-                                {diaIndice}/{totalDias}
-                              </span>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-
-                    {/* Botón sutil en hover para agregar (solo admins) */}
-                    {canEdit ? (
-                      <div className="opacity-0 group-hover:opacity-100 transition-opacity flex justify-end pt-0.5">
-                        <button
-                          type="button"
-                          onClick={e => {
-                            e.stopPropagation()
-                            const sem = findSemanaForIso(dia.iso)
-                            handleOpenCrear({ fecha_efectiva: dia.iso, semana_id: sem?.id || '' })
-                          }}
-                          className="text-[10px] text-text3 hover:text-text1 flex items-center gap-0.5 cursor-pointer py-0.5 px-1 rounded hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors"
-                          title="Agregar evento en este día"
-                        >
-                          <Plus className="w-2.5 h-2.5" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="h-3" />
-                    )}
+                    {dia}
                   </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
+                ))}
+              </div>
 
-        {/* ── MODO 2: LISTA DE EVENTOS ── */}
-        {vistaModo === 'lista' && (
-          <div className="p-4 sm:p-5">
-            {eventos.length === 0 ? (
-              <EmptyState
-                icon={CalendarIcon}
-                title="No hay eventos o excepciones programadas"
-                description="Cuando se programe una Visita del Superintendente, Asamblea o cambio de reunión, aparecerá aquí."
-              />
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {eventos.filter(Boolean).map(evt => {
-                  const metaTipo = getMetaTipo(evt.tipo_evento)
-                  const esVisita =
-                    evt.tipo_evento === 'visita_sc' || evt.tipo_evento === 'visita_sucursal'
-                  const esRegional = evt.tipo_evento === 'asamblea_regional'
-                  const fechaInicioEvt = evt.fecha_efectiva || evt.fecha_original
+              {/* Filas semanales */}
+              <div>
+                {filasSemanales.map(row => {
+                  const isRowSelected = selectedRow?.mondayIso === row.mondayIso
+                  const clickSemanaDisabled = !row.semanaPrograma
 
                   return (
                     <div
-                      key={evt.id}
-                      onClick={() => handleOpenEditar(evt)}
-                      className="p-4 rounded-2xl bg-surface-alt/60 hover:bg-surface-alt border border-border flex flex-col justify-between space-y-3 transition-colors cursor-pointer"
+                      key={row.id}
+                      className={`border-b border-border/70 last:border-b-0 transition-colors ${
+                        isRowSelected ? 'bg-accent-muted-bg/10' : ''
+                      }`}
                     >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className={`w-2 h-2 rounded-full ${metaTipo.dotClass || 'bg-emerald-500'}`} />
-                            <span className="text-[11px] font-medium text-text2">
-                              {metaTipo.label}
+                      {/* Franja compacta móvil (<sm) para saltar a Programa S-140 */}
+                      <div className="sm:hidden flex items-center justify-between gap-2 px-2.5 py-1.5 bg-surface-alt/45 border-b border-border/50">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedWeekMonday(row.mondayIso)}
+                          className="text-[11px] font-medium text-text2 flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <span>{row.rangoCorto}</span>
+                          {row.esSemanaActual && (
+                            <span className="text-[9px] font-mono uppercase px-1 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                              Hoy
                             </span>
-                          </div>
-                          {canEdit && (
+                          )}
+                        </button>
+                        <div className="flex items-center gap-2">
+                          {mostrarS140 && renderBadgeSemana(row)}
+                          {row.semanaPrograma && (
                             <button
                               type="button"
-                              onClick={e => {
-                                e.stopPropagation()
-                                handleDeleteInternal(evt.id, evt.titulo_evento)
-                              }}
-                              className="text-text3 hover:text-red-500 transition-colors cursor-pointer p-1"
-                              title="Eliminar evento"
+                              onClick={() =>
+                                onNavigate?.('programa', {
+                                  semanaId: row.semanaPrograma.id,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 text-[10px] font-medium text-accent hover:underline cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>S-140</span>
+                              <ArrowRight className="w-2.5 h-2.5" />
                             </button>
                           )}
                         </div>
+                      </div>
 
-                        <h4 className="font-display text-base font-medium text-text1">{evt.titulo_evento}</h4>
-
-                        {esVisita && evt.nombre_visitante && (
-                          <div className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
-                            <Briefcase className="w-3.5 h-3.5 shrink-0" />
-                            <span>{evt.nombre_visitante}</span>
+                      <div className="grid grid-cols-7 sm:grid-cols-[112px_repeat(7,minmax(0,1fr))] auto-rows-fr">
+                        {/* Carril izquierdo de Semana (sm+) — Clic directo a Programa S-140 */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (row.semanaPrograma) {
+                              onNavigate?.('programa', {
+                                semanaId: row.semanaPrograma.id,
+                              })
+                            } else {
+                              setSelectedWeekMonday(row.mondayIso)
+                            }
+                          }}
+                          title={
+                            row.semanaPrograma
+                              ? `Abrir semana ${row.rangoCorto} en Programa S-140`
+                              : 'Seleccionar semana (sin guía EPUB importada)'
+                          }
+                          className={`hidden sm:flex flex-col justify-between p-2 text-left border-r border-border/70 transition-colors cursor-pointer group/week ${
+                            isRowSelected
+                              ? 'bg-accent-muted-bg/45'
+                              : 'bg-surface-alt/35 hover:bg-surface-alt/80'
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[11px] font-semibold text-text1 leading-tight">
+                                {row.rangoCorto}
+                              </span>
+                            </div>
+                            {row.esSemanaActual && (
+                              <span className="inline-block text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                                Actual
+                              </span>
+                            )}
                           </div>
-                        )}
 
-                        {evt.tipo_evento === 'reunion_desplazada' ? (
-                          <p className="text-xs text-amber-600 dark:text-amber-400">
-                            {formatFechaCortaNotion(evt.fecha_original)} →{' '}
-                            <span className="font-medium">{formatFechaCortaNotion(evt.fecha_efectiva)}</span>
-                            {evt.hora_efectiva ? ` · ${evt.hora_efectiva}` : ''}
-                          </p>
-                        ) : esRegional && fechaInicioEvt ? (
-                          <p className="text-xs text-sky-600 dark:text-sky-400 font-medium">
-                            {formatFechaCortaNotion(fechaInicioEvt)} →{' '}
-                            {formatFechaCortaNotion(addDaysIso(fechaInicioEvt, 2))} · 3 días
-                          </p>
-                        ) : (
-                          <p className="text-xs text-text3">
-                            {fechaInicioEvt ? formatFechaLegible(fechaInicioEvt) : 'Fecha por confirmar'}
-                          </p>
-                        )}
+                          <div className="space-y-1.5 mt-2">
+                            {mostrarS140 && <div>{renderBadgeSemana(row)}</div>}
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] font-medium transition-opacity ${
+                                clickSemanaDisabled
+                                  ? 'text-text3 opacity-70'
+                                  : 'text-accent opacity-80 group-hover/week:opacity-100'
+                              }`}
+                            >
+                              <span>{row.semanaPrograma ? 'Programa' : 'Detalles'}</span>
+                              <ArrowRight className="w-2.5 h-2.5" />
+                            </span>
+                          </div>
+                        </button>
 
-                        {evt.descripcion && (
-                          <p className="text-xs text-text3 line-clamp-2">
-                            {evt.descripcion.replace(/\[VISITANTE:[^\]]+\]/, '').trim()}
-                          </p>
-                        )}
+                        {/* 7 Celdas de día */}
+                        {row.dias.map((dia, dIdx) => {
+                          const evtsDia = getEventosParaDia(dia.iso, dia.dateObj)
+                          const numDiaJS = dia.dateObj.getDay()
+                          const numEntre = DIA_SEMANA_MAP[diaReunionEntreSemana] ?? 2
+                          const numFin = DIA_SEMANA_MAP[diaReunionFinSemana] ?? 6
+                          const esDiaReunion = numDiaJS === numEntre || numDiaJS === numFin
+                          const esFinCol = dIdx >= 5
+                          const reunionSuspendida =
+                            esDiaReunion &&
+                            evtsDia.some(({ evt }) =>
+                              [
+                                'asamblea_regional',
+                                'asamblea_circuito',
+                                'reunion_cancelada',
+                              ].includes(evt.tipo_evento)
+                            )
+
+                          return (
+                            <div
+                              key={`${dia.iso}-${dIdx}`}
+                              onClick={() => setSelectedWeekMonday(row.mondayIso)}
+                              className={`min-h-[88px] sm:min-h-[104px] p-1.5 flex flex-col justify-between border-r border-border/70 last:border-r-0 transition-colors cursor-pointer group ${
+                                !dia.esMesActual
+                                  ? 'bg-surface-alt/45'
+                                  : esFinCol
+                                  ? 'bg-surface-alt/20 hover:bg-surface-alt/60'
+                                  : 'bg-transparent hover:bg-surface-alt/55'
+                              }`}
+                            >
+                              {/* Cabecera de celda */}
+                              <div className="flex items-center justify-between gap-1 mb-1">
+                                <span
+                                  className={`text-xs font-mono leading-none rounded-md w-6 h-6 flex items-center justify-center ${
+                                    dia.esHoy
+                                      ? 'bg-sky-500 text-white font-semibold'
+                                      : dia.esMesActual
+                                      ? 'text-text2 font-medium group-hover:text-text1'
+                                      : 'text-zinc-300 dark:text-zinc-700'
+                                  }`}
+                                >
+                                  {dia.numero}
+                                </span>
+
+                                {esDiaReunion && dia.esMesActual && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded text-text3 ${
+                                      reunionSuspendida
+                                        ? 'line-through opacity-45'
+                                        : 'bg-zinc-100/85 dark:bg-zinc-800/75'
+                                    }`}
+                                    title={
+                                      reunionSuspendida
+                                        ? 'Reunión ordinaria suspendida por evento'
+                                        : `Reunión ordinaria (${
+                                            numDiaJS === numEntre ? horaEntreLabel : horaFinLabel
+                                          })`
+                                    }
+                                  >
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full ${
+                                        numDiaJS === numEntre
+                                          ? 'bg-emerald-500/80'
+                                          : 'bg-indigo-400/80'
+                                      }`}
+                                    />
+                                    <span className="hidden md:inline font-mono">
+                                      {numDiaJS === numEntre ? horaEntreLabel : horaFinLabel}
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Eventos del día */}
+                              <div className="space-y-1 my-0.5 flex-1 overflow-hidden">
+                                {evtsDia.map(({ evt, spanPos, diaIndice, totalDias }) => {
+                                  const meta = getMetaTipo(evt.tipo_evento)
+                                  const nombreVis = evt.nombre_visitante
+                                  const radiusClass =
+                                    spanPos === 'start'
+                                      ? 'rounded-l-md rounded-r-xs'
+                                      : spanPos === 'middle'
+                                      ? 'rounded-xs border-l-0'
+                                      : spanPos === 'end'
+                                      ? 'rounded-l-xs rounded-r-md border-l-0'
+                                      : 'rounded-md'
+
+                                  return (
+                                    <div
+                                      key={`${evt.id}-${diaIndice}`}
+                                      onClick={e => {
+                                        e.stopPropagation()
+                                        handleOpenEditar(evt)
+                                      }}
+                                      className={`text-[10.5px] leading-tight px-1.5 py-1 font-medium truncate flex items-center justify-between gap-1 cursor-pointer transition-colors ${getEventPillStyle(
+                                        evt.tipo_evento
+                                      )} ${radiusClass}`}
+                                      title={`${evt.titulo_evento}${
+                                        nombreVis ? ` — ${nombreVis}` : ''
+                                      }`}
+                                    >
+                                      <span className="truncate">
+                                        {nombreVis
+                                          ? `${meta.shortLabel || meta.label}: ${nombreVis}`
+                                          : evt.titulo_evento}
+                                      </span>
+                                      {totalDias > 1 && (
+                                        <span className="text-[9px] font-mono opacity-75 shrink-0">
+                                          {diaIndice}/{totalDias}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )
+                                })}
+                              </div>
+
+                              {/* Botón discreto + en hover (admins) */}
+                              {canEdit ? (
+                                <div className="opacity-0 group-hover:opacity-100 transition-opacity flex justify-end pt-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={e => {
+                                      e.stopPropagation()
+                                      const sem = findSemanaForIso(dia.iso)
+                                      handleOpenCrear({
+                                        fecha_efectiva: dia.iso,
+                                        semana_id: sem?.id || '',
+                                      })
+                                    }}
+                                    className="text-[10px] text-text3 hover:text-text1 flex items-center gap-0.5 cursor-pointer py-0.5 px-1 rounded hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors"
+                                    title="Agendar evento en este día"
+                                  >
+                                    <Plus className="w-2.5 h-2.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="h-3" />
+                              )}
+                            </div>
+                          )
+                        })}
                       </div>
                     </div>
                   )
                 })}
               </div>
+            </div>
+
+            {/* ── PANEL INSPECTOR LATERAL DERECHO ── */}
+            <aside className="p-4 sm:p-5 bg-surface-alt/25 space-y-5 flex flex-col justify-start border-t xl:border-t-0 border-border">
+              {/* Tarjeta 1: Semana seleccionada */}
+              {selectedRow && (
+                <div className="space-y-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-text3">
+                        Semana seleccionada
+                      </span>
+                      <h3 className="font-display text-base font-medium text-text1 leading-snug mt-0.5">
+                        {formatRangoSemanaPrograma(
+                          selectedRow.mondayIso,
+                          selectedRow.sundayIso
+                        )}
+                      </h3>
+                    </div>
+                    {selectedRow.esSemanaActual && (
+                      <Badge variant="info" size="xs">
+                        Actual
+                      </Badge>
+                    )}
+                  </div>
+
+                  {selectedRow.semanaPrograma ? (
+                    <div className="p-3.5 rounded-xl bg-surface border border-border space-y-3">
+                      <div className="flex items-center gap-1.5 text-xs text-text2 font-mono">
+                        <BookOpen className="w-3.5 h-3.5 text-text3 shrink-0" />
+                        <span className="truncate">
+                          {selectedRow.semanaPrograma.capitulo_biblico || 'Lectura semanal'}
+                        </span>
+                      </div>
+
+                      {selectedRow.estado && !selectedRow.estado.esCancelada && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-text2">
+                              <strong className="font-mono text-text1">
+                                {selectedRow.estado.asignadas}
+                              </strong>
+                              /{selectedRow.estado.totalPartes} asignadas
+                            </span>
+                            <Badge
+                              variant={
+                                ESTADO_REVISION_META[
+                                  normalizarEstadoRevision(
+                                    selectedRow.semanaPrograma.estado_revision
+                                  )
+                                ]?.badgeVariant || 'neutral'
+                              }
+                              size="xs"
+                            >
+                              {
+                                ESTADO_REVISION_META[
+                                  normalizarEstadoRevision(
+                                    selectedRow.semanaPrograma.estado_revision
+                                  )
+                                ]?.label
+                              }
+                            </Badge>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-border overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                selectedRow.estado.esCompleta
+                                  ? 'bg-emerald-500'
+                                  : 'bg-amber-500'
+                              }`}
+                              style={{
+                                width: `${selectedRow.estado.pct || 0}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {rolesClaveSelected && (
+                        <div className="pt-1 border-t border-border/70 space-y-1 text-[11px]">
+                          {rolesClaveSelected.presidente && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-text3">Presidente</span>
+                              <span className="font-medium text-text1 truncate">
+                                {rolesClaveSelected.presidente}
+                              </span>
+                            </div>
+                          )}
+                          {rolesClaveSelected.tesoros && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-text3">Tesoros</span>
+                              <span className="font-medium text-text1 truncate">
+                                {rolesClaveSelected.tesoros}
+                              </span>
+                            </div>
+                          )}
+                          {rolesClaveSelected.ebc && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-text3">
+                                {selectedRow.impacto?.esVisita ? 'Visitante' : 'Conductor EBC'}
+                              </span>
+                              <span className="font-medium text-text1 truncate">
+                                {rolesClaveSelected.ebc}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-surface border border-dashed border-border text-xs text-text2">
+                      {selectedRow.semanaFallback
+                        ? 'Esta semana cuenta con registros históricos en Participaciones, pero aún no tiene una guía EPUB cargada.'
+                        : 'Aún no hay una guía EPUB importada para esta semana.'}
+                    </div>
+                  )}
+
+                  {selectedRow.evento && (
+                    <div
+                      onClick={() => handleOpenEditar(selectedRow.evento)}
+                      className="p-3 rounded-xl bg-surface border border-border hover:border-accent/40 transition-colors cursor-pointer space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-text2">
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              getMetaTipo(selectedRow.evento.tipo_evento).dotClass
+                            }`}
+                          />
+                          {getMetaTipo(selectedRow.evento.tipo_evento).shortLabel}
+                        </span>
+                        <span className="text-[10px] text-accent font-medium">
+                          {canEdit ? 'Editar' : 'Ver'}
+                        </span>
+                      </div>
+                      <p className="text-xs font-semibold text-text1">
+                        {selectedRow.evento.titulo_evento}
+                      </p>
+                      {selectedRow.evento.nombre_visitante && (
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                          {selectedRow.evento.nombre_visitante}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Acciones directas */}
+                  <div className="space-y-2">
+                    <Button
+                      variant="accent"
+                      size="sm"
+                      icon={Sparkles}
+                      iconRight={ArrowRight}
+                      className="w-full justify-between"
+                      onClick={() =>
+                        onNavigate?.(
+                          'programa',
+                          selectedRow.semanaPrograma
+                            ? { semanaId: selectedRow.semanaPrograma.id }
+                            : undefined
+                        )
+                      }
+                    >
+                      {selectedRow.semanaPrograma
+                        ? 'Abrir en Programa S-140'
+                        : 'Importar EPUB en Programa'}
+                    </Button>
+
+                    {(selectedRow.semanaPrograma || selectedRow.semanaFallback) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        icon={CalendarDays}
+                        className="w-full"
+                        onClick={() =>
+                          onNavigate?.('semanal', {
+                            semanaId: (
+                              selectedRow.semanaPrograma || selectedRow.semanaFallback
+                            ).id,
+                          })
+                        }
+                      >
+                        Ver en Vista Semanal
+                      </Button>
+                    )}
+
+                    {canEdit && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={Plus}
+                        className="w-full"
+                        onClick={() =>
+                          handleOpenCrear({
+                            fecha_efectiva: selectedRow.mondayIso,
+                            semana_id: selectedRow.semanaPrograma?.id || '',
+                          })
+                        }
+                      >
+                        Agendar evento esta semana
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Tarjeta 2: Próximos eventos */}
+              <div className="pt-4 border-t border-border/80 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-text3">
+                    Próximos eventos
+                  </span>
+                  <span className="text-[10px] font-mono text-text3">
+                    {proximosResumen.length}
+                  </span>
+                </div>
+
+                {proximosResumen.length === 0 ? (
+                  <p className="text-xs text-text3">
+                    No hay eventos futuros programados.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {proximosResumen.map(({ evt, startIso, etiquetaRelativa }) => {
+                      const meta = getMetaTipo(evt.tipo_evento)
+                      return (
+                        <button
+                          key={evt.id}
+                          type="button"
+                          onClick={() => handleSaltarAFecha(startIso)}
+                          className="w-full text-left p-2.5 rounded-xl bg-surface hover:bg-surface-alt border border-border transition-colors cursor-pointer space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-text1 truncate">
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${meta.dotClass}`}
+                              />
+                              <span className="truncate">{evt.titulo_evento}</span>
+                            </span>
+                            <span className="text-[10px] font-mono text-text3 shrink-0">
+                              {etiquetaRelativa}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-text3 pl-3.5">
+                            {startIso ? formatFechaLegible(startIso, true) : 'Sin fecha'}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </aside>
+          </div>
+        ) : (
+          /* ── MODO 2: AGENDA AGRUPADA (PRÓXIMOS / PASADOS) ── */
+          <div className="p-4 sm:p-5 space-y-6">
+            {eventosFiltrados.length === 0 ? (
+              <EmptyState
+                icon={CalendarIcon}
+                title="No hay eventos para este filtro"
+                description="Prueba seleccionando otra categoría o agenda un nuevo evento en el calendario."
+              />
+            ) : (
+              <>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between border-b border-border/70 pb-1.5">
+                    <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-text2">
+                      Próximos y en curso ({agendaClasificada.proximos.length})
+                    </h3>
+                  </div>
+
+                  {agendaClasificada.proximos.length === 0 ? (
+                    <p className="text-xs text-text3 py-2">
+                      No hay eventos próximos programados.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      {agendaClasificada.proximos.map(({ evt, etiquetaRelativa }) => {
+                        const metaTipo = getMetaTipo(evt.tipo_evento)
+                        const semAsociada = findSemanaForEvento(evt)
+                        const esVisita =
+                          evt.tipo_evento === 'visita_sc' ||
+                          evt.tipo_evento === 'visita_sucursal'
+                        const esRegional = evt.tipo_evento === 'asamblea_regional'
+                        const fechaInicioEvt = evt.fecha_efectiva || evt.fecha_original
+
+                        return (
+                          <div
+                            key={evt.id}
+                            onClick={() => handleOpenEditar(evt)}
+                            className="p-4 rounded-2xl bg-surface-alt/55 hover:bg-surface-alt border border-border flex flex-col justify-between gap-3 transition-colors cursor-pointer"
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`w-2 h-2 rounded-full ${metaTipo.dotClass}`}
+                                  />
+                                  <span className="text-[11px] font-medium text-text2">
+                                    {metaTipo.label}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <Badge variant="info" size="xs">
+                                    {etiquetaRelativa}
+                                  </Badge>
+                                  {canEdit && (
+                                    <button
+                                      type="button"
+                                      onClick={e => {
+                                        e.stopPropagation()
+                                        handleDeleteInternal(evt.id, evt.titulo_evento)
+                                      }}
+                                      className="text-text3 hover:text-red-500 transition-colors cursor-pointer p-1"
+                                      title="Eliminar evento"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              <h4 className="font-display text-base font-medium text-text1">
+                                {evt.titulo_evento}
+                              </h4>
+
+                              {esVisita && evt.nombre_visitante && (
+                                <div className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+                                  <Briefcase className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{evt.nombre_visitante}</span>
+                                </div>
+                              )}
+
+                              {evt.tipo_evento === 'reunion_desplazada' ? (
+                                <p className="text-xs text-amber-600 dark:text-amber-400">
+                                  {formatFechaCortaNotion(evt.fecha_original)} →{' '}
+                                  <span className="font-medium">
+                                    {formatFechaCortaNotion(evt.fecha_efectiva)}
+                                  </span>
+                                  {evt.hora_efectiva ? ` · ${evt.hora_efectiva}` : ''}
+                                </p>
+                              ) : esRegional && fechaInicioEvt ? (
+                                <p className="text-xs text-sky-600 dark:text-sky-400 font-medium">
+                                  {formatFechaCortaNotion(fechaInicioEvt)} →{' '}
+                                  {formatFechaCortaNotion(addDaysIso(fechaInicioEvt, 2))} · 3 días
+                                </p>
+                              ) : (
+                                <p className="text-xs text-text3">
+                                  {fechaInicioEvt
+                                    ? formatFechaLegible(fechaInicioEvt, true)
+                                    : 'Fecha por confirmar'}
+                                </p>
+                              )}
+
+                              {evt.descripcion && (
+                                <p className="text-xs text-text3 line-clamp-2">
+                                  {evt.descripcion.replace(/\[VISITANTE:[^\]]+\]/, '').trim()}
+                                </p>
+                              )}
+                            </div>
+
+                            {semAsociada && (
+                              <div className="pt-2 border-t border-border/60 flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={e => {
+                                    e.stopPropagation()
+                                    onNavigate?.('programa', { semanaId: semAsociada.id })
+                                  }}
+                                  className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline cursor-pointer"
+                                >
+                                  <span>Abrir en Programa S-140</span>
+                                  <ArrowRight className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {agendaClasificada.pasados.length > 0 && (
+                  <div className="space-y-3">
+                    <button
+                      type="button"
+                      onClick={() => setMostrarPasados(prev => !prev)}
+                      className="w-full flex items-center justify-between border-b border-border/70 pb-1.5 text-xs font-mono font-semibold uppercase tracking-wider text-text3 hover:text-text1 cursor-pointer"
+                    >
+                      <span>Eventos pasados ({agendaClasificada.pasados.length})</span>
+                      {mostrarPasados ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </button>
+
+                    {mostrarPasados && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 opacity-80">
+                        {agendaClasificada.pasados.map(({ evt }) => {
+                          const metaTipo = getMetaTipo(evt.tipo_evento)
+                          const semAsociada = findSemanaForEvento(evt)
+                          const fechaInicioEvt = evt.fecha_efectiva || evt.fecha_original
+                          return (
+                            <div
+                              key={evt.id}
+                              onClick={() => handleOpenEditar(evt)}
+                              className="p-3.5 rounded-2xl bg-surface-alt/40 hover:bg-surface-alt border border-border flex items-center justify-between gap-3 cursor-pointer"
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-1.5 text-[11px] text-text3">
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${metaTipo.dotClass}`}
+                                  />
+                                  <span>{metaTipo.shortLabel}</span>
+                                  <span>·</span>
+                                  <span>
+                                    {fechaInicioEvt
+                                      ? formatFechaLegible(fechaInicioEvt, true)
+                                      : 'Sin fecha'}
+                                  </span>
+                                </div>
+                                <div className="text-xs font-semibold text-text1 truncate">
+                                  {evt.titulo_evento}
+                                </div>
+                              </div>
+                              {semAsociada && (
+                                <button
+                                  type="button"
+                                  onClick={e => {
+                                    e.stopPropagation()
+                                    onNavigate?.('programa', { semanaId: semAsociada.id })
+                                  }}
+                                  className="text-[11px] font-medium text-accent hover:underline shrink-0 cursor-pointer"
+                                >
+                                  Programa →
+                                </button>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
       </div>
 
-      {/* ── SIDE-SHEET SOBRIA ESTILO NOTION CALENDAR ── */}
-      {!onCrearEvento && (
-        <Sheet
-          isOpen={sheetOpen}
-          onClose={() => setSheetOpen(false)}
-          width="sm"
-          title={canEdit ? (editingEvento ? 'Detalles del evento' : 'Nuevo evento') : 'Detalles del evento'}
-          footer={
-            canEdit ? (
-              <div className="flex items-center justify-between w-full">
-                {editingEvento ? (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteInternal(editingEvento.id, eventoForm.titulo_evento)}
-                    className="inline-flex items-center gap-1.5 text-xs text-red-500 hover:text-red-600 dark:hover:text-red-400 font-medium py-1.5 px-2 rounded-lg hover:bg-red-500/10 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Eliminar
-                  </button>
-                ) : (
-                  <div />
-                )}
-                <div className="flex items-center gap-2">
-                  <Button variant="ghost" size="sm" onClick={() => setSheetOpen(false)}>
-                    Cancelar
-                  </Button>
-                  <Button
-                    variant="accent"
-                    size="sm"
-                    loading={savingEventos}
-                    onClick={handleSaveInternal}
-                  >
-                    {editingEvento ? 'Guardar' : 'Agendar'}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex justify-end w-full">
-                <Button variant="outline" size="sm" onClick={() => setSheetOpen(false)}>
-                  Cerrar
+      {/* ── SIDE-SHEET PARA CREAR / EDITAR / VER EVENTO ── */}
+      <Sheet
+        isOpen={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        width="sm"
+        title={
+          canEdit
+            ? editingEvento
+              ? 'Detalles del evento'
+              : 'Nuevo evento'
+            : 'Detalles del evento'
+        }
+        footer={
+          canEdit ? (
+            <div className="flex items-center justify-between w-full">
+              {editingEvento ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleDeleteInternal(editingEvento.id, eventoForm.titulo_evento)
+                  }
+                  className="inline-flex items-center gap-1.5 text-xs text-red-500 hover:text-red-600 dark:hover:text-red-400 font-medium py-1.5 px-2 rounded-lg hover:bg-red-500/10 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Eliminar
+                </button>
+              ) : (
+                <div />
+              )}
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setSheetOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button
+                  variant="accent"
+                  size="sm"
+                  loading={savingEventos}
+                  onClick={handleSaveInternal}
+                >
+                  {editingEvento ? 'Guardar' : 'Agendar'}
                 </Button>
               </div>
-            )
-          }
-        >
-          <form onSubmit={handleSaveInternal} className="space-y-1 text-xs">
-            {/* 1. Título limpio con punto de color estilo Notion Calendar */}
-            <div className="flex items-center gap-3 pb-3 border-b border-zinc-100 dark:border-zinc-800/70">
-              <input
-                type="text"
-                disabled={!canEdit}
-                value={eventoForm.titulo_evento}
-                onChange={e => setEventoForm(prev => ({ ...prev, titulo_evento: e.target.value }))}
-                placeholder="Título del evento"
-                className="w-full text-base font-semibold text-text1 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 bg-transparent focus:outline-none disabled:opacity-90"
-                required
-              />
-              <span
-                className={`w-3 h-3 rounded-xs shrink-0 ${metaTipoSeleccionado.dotClass || 'bg-emerald-500'}`}
-                title={metaTipoSeleccionado.label}
-              />
             </div>
+          ) : (
+            <div className="flex justify-end w-full">
+              <Button variant="outline" size="sm" onClick={() => setSheetOpen(false)}>
+                Cerrar
+              </Button>
+            </div>
+          )
+        }
+      >
+        <form onSubmit={handleSaveInternal} className="space-y-1 text-xs">
+          <div className="flex items-center gap-3 pb-3 border-b border-zinc-100 dark:border-zinc-800/70">
+            <input
+              type="text"
+              disabled={!canEdit}
+              value={eventoForm.titulo_evento}
+              onChange={e =>
+                setEventoForm(prev => ({ ...prev, titulo_evento: e.target.value }))
+              }
+              placeholder="Título del evento"
+              className="w-full text-base font-semibold text-text1 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 bg-transparent focus:outline-none disabled:opacity-90"
+              required
+            />
+            <span
+              className={`w-3 h-3 rounded-xs shrink-0 ${
+                metaTipoSeleccionado.dotClass || 'bg-emerald-500'
+              }`}
+              title={metaTipoSeleccionado.label}
+            />
+          </div>
 
-            {/* 2. Fila de Tipo de Evento */}
-            <div className="py-3 border-b border-zinc-100 dark:border-zinc-800/70 flex items-center gap-3">
-              <Tag className="w-4 h-4 text-text3 shrink-0" />
-              <div className="flex-1 min-w-0">
-                {canEdit ? (
-                  <Select
-                    size="sm"
-                    variant="ghost"
-                    aria-label="Tipo de evento"
-                    value={eventoForm.tipo_evento}
-                    onChange={e => {
-                      const tipo = e.target.value
-                      const opt = tiposEvento.find(t => t.id === tipo)
-                      setEventoForm(prev => {
-                        const titulosPorDefecto = tiposEvento.map(t => t.label)
-                        const mantenerTitulo =
-                          prev.titulo_evento && !titulosPorDefecto.includes(prev.titulo_evento)
-                        const fechaBase = prev.fecha_original || prev.fecha_efectiva
-                        return {
+          <div className="py-3 border-b border-zinc-100 dark:border-zinc-800/70 flex items-center gap-3">
+            <Tag className="w-4 h-4 text-text3 shrink-0" />
+            <div className="flex-1 min-w-0">
+              {canEdit ? (
+                <Select
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Tipo de evento"
+                  value={eventoForm.tipo_evento}
+                  onChange={e => {
+                    const tipo = e.target.value
+                    const opt = tiposEvento.find(t => t.id === tipo)
+                    setEventoForm(prev => {
+                      const titulosDef = tiposEvento.map(t => t.label)
+                      const mantener =
+                        prev.titulo_evento && !titulosDef.includes(prev.titulo_evento)
+                      const fechaBase = prev.fecha_original || prev.fecha_efectiva
+                      return {
+                        ...prev,
+                        tipo_evento: tipo,
+                        titulo_evento: mantener
+                          ? prev.titulo_evento
+                          : opt?.label || prev.titulo_evento,
+                        fecha_efectiva:
+                          tipo === 'reunion_desplazada' &&
+                          prev.fecha_efectiva === prev.fecha_original
+                            ? addDaysIso(fechaBase, 1)
+                            : fechaBase,
+                        nombre_visitante:
+                          tipo === 'visita_sc'
+                            ? prev.nombre_visitante ||
+                              activeConfig?.nombreSuperintendenteCircuito ||
+                              ''
+                            : prev.nombre_visitante,
+                      }
+                    })
+                  }}
+                  className="font-medium -mx-1.5"
+                >
+                  {tiposEvento.map(t => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <span className="text-xs font-medium text-text1">
+                  {metaTipoSeleccionado.label}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="py-3.5 border-b border-zinc-100 dark:border-zinc-800/70 flex items-start gap-3">
+            <Clock className="w-4 h-4 text-text3 shrink-0 mt-0.5" />
+            <div className="flex-1 space-y-2.5">
+              {eventoForm.tipo_evento === 'reunion_desplazada' ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-text3 text-[11px]">Reunión original</span>
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={eventoForm.fecha_original}
+                      onChange={e =>
+                        setEventoForm(prev => ({
                           ...prev,
-                          tipo_evento: tipo,
-                          titulo_evento: mantenerTitulo ? prev.titulo_evento : (opt?.label || prev.titulo_evento),
-                          fecha_efectiva:
-                            tipo === 'reunion_desplazada' && prev.fecha_efectiva === prev.fecha_original
-                              ? addDaysIso(fechaBase, 1)
-                              : fechaBase,
-                          nombre_visitante:
-                            tipo === 'visita_sc'
-                              ? prev.nombre_visitante || activeConfig?.nombreSuperintendenteCircuito || ''
-                              : prev.nombre_visitante,
-                        }
-                      })
-                    }}
-                    className="font-medium -mx-1.5"
-                  >
-                    {tiposEvento.map(t => (
-                      <option key={t.id} value={t.id}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </Select>
-                ) : (
-                  <span className="text-xs font-medium text-text1">{metaTipoSeleccionado.label}</span>
-                )}
-              </div>
-            </div>
-
-            {/* 3. Fila de Fecha y Duración (3 días automáticos para Asamblea Regional) */}
-            <div className="py-3.5 border-b border-zinc-100 dark:border-zinc-800/70 flex items-start gap-3">
-              <Clock className="w-4 h-4 text-text3 shrink-0 mt-0.5" />
-              <div className="flex-1 space-y-2.5">
-                {eventoForm.tipo_evento === 'reunion_desplazada' ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-text3 text-[11px]">Reunión original</span>
-                      <input
-                        type="date"
-                        disabled={!canEdit}
-                        value={eventoForm.fecha_original}
-                        onChange={e =>
-                          setEventoForm(prev => ({ ...prev, fecha_original: e.target.value }))
-                        }
-                        className="bg-zinc-100/80 dark:bg-zinc-800/70 text-text1 text-xs px-2 py-1 rounded-md border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:outline-none"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-amber-600 dark:text-amber-400 text-[11px] font-medium">
-                        Nueva fecha
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="date"
-                          disabled={!canEdit}
-                          value={eventoForm.fecha_efectiva}
-                          onChange={e =>
-                            setEventoForm(prev => ({ ...prev, fecha_efectiva: e.target.value }))
-                          }
-                          className="bg-zinc-100/80 dark:bg-zinc-800/70 text-text1 text-xs px-2 py-1 rounded-md border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:outline-none"
-                          required
-                        />
-                        <button
-                          type="button"
-                          disabled={!canEdit}
-                          onClick={() => setTimePickerOpen(true)}
-                          className="inline-flex items-center justify-center gap-1.5 bg-surface-alt/80 hover:bg-surface-alt text-text1 text-xs px-2.5 py-1 rounded-md border border-border/80 hover:border-accent/50 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed min-w-[84px]"
-                          title="Seleccionar hora de reunión"
-                        >
-                          <Clock className="w-3 h-3 text-text3 shrink-0" />
-                          <span className={eventoForm.hora_efectiva ? 'font-mono font-medium' : 'text-text3'}>
-                            {eventoForm.hora_efectiva
-                              ? `${formatHora12(eventoForm.hora_efectiva)} ${parseInt(eventoForm.hora_efectiva.split(':')[0] || '0', 10) >= 12 ? 'PM' : 'AM'}`
-                              : 'Hora'}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
+                          fecha_original: e.target.value,
+                        }))
+                      }
+                      className="bg-zinc-100/80 dark:bg-zinc-800/70 text-text1 text-xs px-2 py-1 rounded-md border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:outline-none"
+                    />
                   </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-text2">
-                        {eventoForm.tipo_evento === 'asamblea_regional' ? 'Inicio' : 'Fecha'}
-                      </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-amber-600 dark:text-amber-400 text-[11px] font-medium">
+                      Nueva fecha
+                    </span>
+                    <div className="flex items-center gap-1.5">
                       <input
                         type="date"
                         disabled={!canEdit}
-                        value={eventoForm.fecha_efectiva || eventoForm.fecha_original}
-                        onChange={e => {
-                          const val = e.target.value
+                        value={eventoForm.fecha_efectiva}
+                        onChange={e =>
                           setEventoForm(prev => ({
                             ...prev,
-                            fecha_original: val,
-                            fecha_efectiva: val,
+                            fecha_efectiva: e.target.value,
                           }))
-                        }}
-                        className="bg-zinc-100/80 dark:bg-zinc-800/70 text-text1 text-xs px-2.5 py-1 rounded-md border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:outline-none"
+                        }
+                        className="bg-zinc-100/80 dark:bg-zinc-800/70 text-text1 text-xs px-2 py-1 rounded-md border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:outline-none"
                         required
                       />
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => setTimePickerOpen(true)}
+                        className="inline-flex items-center justify-center gap-1.5 bg-surface-alt/80 hover:bg-surface-alt text-text1 text-xs px-2.5 py-1 rounded-md border border-border/80 hover:border-accent/50 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed min-w-[84px]"
+                      >
+                        <Clock className="w-3 h-3 text-text3 shrink-0" />
+                        <span
+                          className={
+                            eventoForm.hora_efectiva ? 'font-mono font-medium' : 'text-text3'
+                          }
+                        >
+                          {eventoForm.hora_efectiva
+                            ? `${formatHora12(eventoForm.hora_efectiva)} ${
+                                parseInt(eventoForm.hora_efectiva.split(':')[0] || '0', 10) >= 12
+                                  ? 'PM'
+                                  : 'AM'
+                              }`
+                            : 'Hora'}
+                        </span>
+                      </button>
                     </div>
-
-                    {/* Rango automático de 3 días para Asamblea Regional (sin bloquear día de inicio) */}
-                    {eventoForm.tipo_evento === 'asamblea_regional' && fechaBaseForm && (
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-text2 pt-0.5">
-                        <span className="text-text3">Fin (3 días)</span>
-                        <div className="flex items-center gap-1.5">
-                          <span className="px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400 font-medium">
-                            {formatFechaCortaNotion(addDaysIso(fechaBaseForm, 2))}
-                          </span>
-                          <span className="text-[10px] font-mono text-text3">3d</span>
-                        </div>
-                      </div>
-                    )}
                   </div>
-                )}
-
-                {/* Resumen silencioso e intuitivo del efecto en las reuniones */}
-                <p className="text-[11px] text-text3 leading-snug">
-                  {textoImpactoReunion}
-                </p>
-              </div>
-            </div>
-
-            {/* 4. Fila de Orador Visitante (solo para Visita SC o Sucursal, diseño plano sin cajas pesadas) */}
-            {(eventoForm.tipo_evento === 'visita_sc' || eventoForm.tipo_evento === 'visita_sucursal') && (
-              <div className="py-3.5 border-b border-zinc-100 dark:border-zinc-800/70 flex items-start gap-3">
-                <Briefcase className="w-4 h-4 text-text3 shrink-0 mt-1" />
-                <div className="flex-1 space-y-2.5">
-                  <input
-                    type="text"
-                    disabled={!canEdit}
-                    value={eventoForm.nombre_visitante}
-                    onChange={e =>
-                      setEventoForm(prev => ({ ...prev, nombre_visitante: e.target.value }))
-                    }
-                    placeholder={
-                      eventoForm.tipo_evento === 'visita_sc'
-                        ? 'Nombre del Superintendente de Circuito *'
-                        : 'Nombre del Representante de Sucursal *'
-                    }
-                    className="w-full bg-zinc-100/70 dark:bg-zinc-800/60 text-xs text-text1 placeholder:text-text3 px-2.5 py-1.5 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
-                    required
-                  />
-
-                  <label className="flex items-center gap-2 cursor-pointer text-text2 hover:text-text1 select-none text-[11px]">
-                    <input
-                      type="checkbox"
-                      disabled={!canEdit}
-                      checked={eventoForm.oracion_visitante}
-                      onChange={e =>
-                        setEventoForm(prev => ({ ...prev, oracion_visitante: e.target.checked }))
-                      }
-                      className="rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                    />
-                    <span>Realiza la oración final en el S-140</span>
-                  </label>
                 </div>
-              </div>
-            )}
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-text2">
+                      {eventoForm.tipo_evento === 'asamblea_regional' ? 'Inicio' : 'Fecha'}
+                    </span>
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={eventoForm.fecha_efectiva || eventoForm.fecha_original}
+                      onChange={e => {
+                        const val = e.target.value
+                        setEventoForm(prev => ({
+                          ...prev,
+                          fecha_original: val,
+                          fecha_efectiva: val,
+                        }))
+                      }}
+                      className="bg-zinc-100/80 dark:bg-zinc-800/70 text-text1 text-xs px-2.5 py-1 rounded-md border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:outline-none"
+                      required
+                    />
+                  </div>
 
-            {/* 5. Fila de Notas / Descripción estilo Notion Calendar */}
-            <div className="py-3.5 flex items-start gap-3">
-              <AlignLeft className="w-4 h-4 text-text3 shrink-0 mt-1" />
-              <textarea
-                rows={3}
-                disabled={!canEdit}
-                value={eventoForm.descripcion}
-                onChange={e =>
-                  setEventoForm(prev => ({ ...prev, descripcion: e.target.value }))
-                }
-                placeholder={canEdit ? 'Añadir descripción o nota...' : 'Sin notas adicionales'}
-                className="w-full text-xs text-text1 placeholder:text-text3 bg-transparent focus:outline-none resize-none leading-relaxed"
-              />
+                  {eventoForm.tipo_evento === 'asamblea_regional' && fechaBaseForm && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-text2 pt-0.5">
+                      <span className="text-text3">Fin (3 días)</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400 font-medium">
+                          {formatFechaCortaNotion(addDaysIso(fechaBaseForm, 2))}
+                        </span>
+                        <span className="text-[10px] font-mono text-text3">3d</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <p className="text-[11px] text-text3 leading-snug">{textoImpactoReunion}</p>
             </div>
-          </form>
-        </Sheet>
-      )}
+          </div>
+
+          {(eventoForm.tipo_evento === 'visita_sc' ||
+            eventoForm.tipo_evento === 'visita_sucursal') && (
+            <div className="py-3.5 border-b border-zinc-100 dark:border-zinc-800/70 flex items-start gap-3">
+              <Briefcase className="w-4 h-4 text-text3 shrink-0 mt-1" />
+              <div className="flex-1 space-y-2.5">
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={eventoForm.nombre_visitante}
+                  onChange={e =>
+                    setEventoForm(prev => ({ ...prev, nombre_visitante: e.target.value }))
+                  }
+                  placeholder={
+                    eventoForm.tipo_evento === 'visita_sc'
+                      ? 'Nombre del Superintendente de Circuito *'
+                      : 'Nombre del Representante de Sucursal *'
+                  }
+                  className="w-full bg-zinc-100/70 dark:bg-zinc-800/60 text-xs text-text1 placeholder:text-text3 px-2.5 py-1.5 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
+                  required
+                />
+
+                <label className="flex items-center gap-2 cursor-pointer text-text2 hover:text-text1 select-none text-[11px]">
+                  <input
+                    type="checkbox"
+                    disabled={!canEdit}
+                    checked={eventoForm.oracion_visitante}
+                    onChange={e =>
+                      setEventoForm(prev => ({
+                        ...prev,
+                        oracion_visitante: e.target.checked,
+                      }))
+                    }
+                    className="rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                  />
+                  <span>Realiza la oración final en el S-140</span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          <div className="py-3.5 flex items-start gap-3">
+            <AlignLeft className="w-4 h-4 text-text3 shrink-0 mt-1" />
+            <textarea
+              rows={3}
+              disabled={!canEdit}
+              value={eventoForm.descripcion}
+              onChange={e =>
+                setEventoForm(prev => ({ ...prev, descripcion: e.target.value }))
+              }
+              placeholder={
+                canEdit ? 'Añadir descripción o nota...' : 'Sin notas adicionales'
+              }
+              className="w-full text-xs text-text1 placeholder:text-text3 bg-transparent focus:outline-none resize-none leading-relaxed"
+            />
+          </div>
+        </form>
+      </Sheet>
 
       <TimePickerModal
         isOpen={timePickerOpen}
         onClose={() => setTimePickerOpen(false)}
-        initialTime={eventoForm.hora_efectiva || activeConfig?.horaReunionEntreSemana || '19:30'}
+        initialTime={
+          eventoForm.hora_efectiva || activeConfig?.horaReunionEntreSemana || '19:30'
+        }
         baseHourStr={activeConfig?.horaReunionEntreSemana || '19:30'}
         title="Hora de la reunión desplazada"
         subtitle={eventoForm.titulo_evento || 'Ajuste de horario'}
@@ -1182,3 +1950,5 @@ export function CalendarioEventos({
     </div>
   )
 }
+
+export default CalendarioEventos

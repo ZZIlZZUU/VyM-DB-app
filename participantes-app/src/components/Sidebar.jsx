@@ -451,6 +451,11 @@ export function Sidebar({
                         {item.label}
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0 ml-1.5">
+                        {item.tag && (
+                          <Badge variant="info" size="xs">
+                            {item.tag}
+                          </Badge>
+                        )}
                         {pendingCount > 0 && (
                           <Badge variant="warning" size="xs" dot>
                             {pendingCount}

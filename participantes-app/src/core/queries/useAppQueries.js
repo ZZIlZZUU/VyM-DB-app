@@ -83,46 +83,46 @@ export async function fetchConfiguracionObj() {
   return parsed
 }
 
-export function usePersonasQuery(options = {}) {
+export function usePersonasQuery(options = {}, customClient) {
   return useQuery({
     queryKey: QUERY_KEYS.personas,
     queryFn: fetchPersonasList,
     ...options,
-  })
+  }, customClient)
 }
 
-export function useParticipacionesQuery(options = {}) {
+export function useParticipacionesQuery(options = {}, customClient) {
   return useQuery({
     queryKey: QUERY_KEYS.participaciones,
     queryFn: fetchParticipacionesList,
     ...options,
-  })
+  }, customClient)
 }
 
-export function useSemanasQuery(options = {}) {
+export function useSemanasQuery(options = {}, customClient) {
   return useQuery({
     queryKey: QUERY_KEYS.programaSemanas,
     queryFn: fetchSemanasList,
     ...options,
-  })
+  }, customClient)
 }
 export const useProgramaSemanasQuery = useSemanasQuery
 
-export function usePartesQuery(options = {}) {
+export function usePartesQuery(options = {}, customClient) {
   return useQuery({
     queryKey: QUERY_KEYS.programaPartes,
     queryFn: fetchPartesList,
     ...options,
-  })
+  }, customClient)
 }
 export const useProgramaPartesQuery = usePartesQuery
 
-export function useAsignacionesQuery(options = {}) {
+export function useAsignacionesQuery(options = {}, customClient) {
   return useQuery({
     queryKey: QUERY_KEYS.programaAsignaciones,
     queryFn: fetchAsignacionesList,
     ...options,
-  })
+  }, customClient)
 }
 export const useProgramaAsignacionesQuery = useAsignacionesQuery
 

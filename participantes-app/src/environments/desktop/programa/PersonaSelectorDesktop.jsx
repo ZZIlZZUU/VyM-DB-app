@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { Drawer } from 'vaul'
 import {
   Search,
@@ -117,25 +118,32 @@ function computeDropdownStyle(triggerEl) {
   const rect = triggerEl.getBoundingClientRect()
   const spaceBelow = window.innerHeight - rect.bottom
   const spaceAbove = rect.top
-  const dropdownHeight = 240
-  const dropdownWidth = 260
+  const dropdownHeight = 260
+  const maxAllowedWidth = Math.max(240, window.innerWidth - 24)
+  const dropdownWidth = Math.min(320, maxAllowedWidth)
+  const targetWidth = Math.min(Math.max(rect.width, 280), maxAllowedWidth)
 
   const style = {
     position: 'fixed',
     zIndex: 200,
-    width: `${Math.max(rect.width, dropdownWidth)}px`,
+    width: `${Math.round(targetWidth)}px`,
+    maxWidth: `${Math.round(maxAllowedWidth)}px`,
   }
 
   if (spaceBelow < dropdownHeight && spaceAbove > spaceBelow) {
-    style.bottom = `${window.innerHeight - rect.top + 4}px`
+    style.bottom = `${Math.round(window.innerHeight - rect.top + 4)}px`
   } else {
-    style.top = `${rect.bottom + 4}px`
+    style.top = `${Math.round(rect.bottom + 4)}px`
   }
 
-  if (rect.left + dropdownWidth > window.innerWidth - 12) {
-    style.right = `${Math.max(12, window.innerWidth - rect.right)}px`
+  if (rect.left + targetWidth > window.innerWidth - 12) {
+    style.right = `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`
   } else {
-    style.left = `${Math.max(12, rect.left)}px`
+    style.left = `${Math.max(12, Math.round(rect.left))}px`
+  }
+
+  if (dropdownWidth > targetWidth) {
+    style.minWidth = `${Math.round(Math.min(260, maxAllowedWidth))}px`
   }
 
   return style
@@ -397,9 +405,10 @@ export default function PersonaSelectorDesktop({
       clearTimeout(hoverTimer.current)
       const rect = e.currentTarget.getBoundingClientRect()
       const spaceRight = window.innerWidth - rect.right
-      const left = spaceRight >= TOOLTIP_W + 12 ? rect.right + 8 : rect.left - TOOLTIP_W - 8
+      const left = spaceRight >= TOOLTIP_W + 12 ? rect.right + 8 : Math.max(12, rect.left - TOOLTIP_W - 8)
+      const clampedTop = Math.max(12, Math.min(rect.top, window.innerHeight - 260))
       hoverTimer.current = setTimeout(() => {
-        setTooltip({ clave, top: rect.top, left })
+        setTooltip({ clave, top: clampedTop, left })
       }, 150)
     },
     [isMobile]
@@ -648,13 +657,16 @@ export default function PersonaSelectorDesktop({
         </Drawer.Root>
       )}
 
-      {/* ESCRITORIO (>= 768px): Floating Dropdown */}
-      {open && !isMobile && (
-        <div
-          data-persona-dropdown
-          className="fixed z-[200] bg-surface border border-border rounded-xl shadow-xl overflow-hidden animate-view-fade min-w-[320px]"
-          style={dropdownStyle}
-        >
+      {/* ESCRITORIO (>= 768px): Floating Dropdown en Portal */}
+      {open &&
+        !isMobile &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            data-persona-dropdown
+            className="fixed z-[200] bg-surface border border-border rounded-xl shadow-xl overflow-hidden animate-view-fade"
+            style={dropdownStyle}
+          >
           {/* Contexto & Búsqueda */}
           <div className="p-2.5 border-b border-border bg-surface-alt/50 space-y-2">
             <div className="flex items-center justify-between text-[11px] text-text3 px-0.5">
@@ -782,15 +794,20 @@ export default function PersonaSelectorDesktop({
             <span>↑↓ navegar · Enter asignar · Esc cerrar</span>
             <span className="hidden sm:inline">Ordenado por idoneidad</span>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
-      {/* Floating Hover Tooltip (Solo Escritorio) */}
-      {!isMobile && tooltip && tooltipPersona && (
-        <div
-          className="fixed z-[300] w-64 bg-surface border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-2xl p-3 text-xs flex flex-col gap-2 pointer-events-none animate-view-fade"
-          style={{ top: tooltip.top, left: tooltip.left }}
-        >
+      {/* Floating Hover Tooltip (Solo Escritorio, en Portal) */}
+      {!isMobile &&
+        tooltip &&
+        tooltipPersona &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed z-[300] w-64 bg-surface border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-2xl p-3 text-xs flex flex-col gap-2 pointer-events-none animate-view-fade"
+            style={{ top: tooltip.top, left: tooltip.left }}
+          >
           <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800/80 pb-1.5">
             <span className="font-semibold text-text1 truncate">{tooltipPersona.nombre}</span>
             <span className="font-mono text-[10px] text-text3 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700/60">
@@ -855,8 +872,9 @@ export default function PersonaSelectorDesktop({
               })}
             </div>
           )}
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   )
 }

@@ -65,6 +65,9 @@ function resolveViewFromPath(pathname = window.location.pathname) {
   try {
     const p = pathname.replace(/^\//, '').split('/')[0]
     if (p === 'sql') return 'personas'
+    if (p === 'programa-split') return 'programa'
+    if (p === 'semanal-rework') return 'semanal'
+    if (p === 'calendario-rework') return 'calendario'
     if (VALID_VIEWS.includes(p)) return p
     const pref = localStorage.getItem('pref_vista_default')
     if (pref === 'sql') return 'personas'
@@ -330,10 +333,11 @@ export default function App() {
           <VistaSemanal
             onNavigate={handleNavigate}
             initialSemanaId={selectedSemanaId}
+            onClearInitialSemana={() => setSelectedSemanaId(null)}
           />
         )
       case 'calendario':
-        return <CalendarioEventos standalone readOnly />
+        return <CalendarioEventos standalone onNavigate={handleNavigate} rol={rol} />
       case 'editable':
         return <VistaEditable onNavigate={handleNavigate} />
       case 'personas':
@@ -355,7 +359,12 @@ export default function App() {
           />
         )
       case 'programa':
-        return <Programa />
+        return (
+          <Programa
+            initialSemanaId={selectedSemanaId}
+            onClearInitialSemana={() => setSelectedSemanaId(null)}
+          />
+        )
       case 'usuarios':
         if (rol !== 'admin') {
           return (

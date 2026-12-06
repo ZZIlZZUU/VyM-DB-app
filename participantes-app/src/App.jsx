@@ -26,7 +26,7 @@ import { ShieldAlert, Clock } from 'lucide-react'
 // Lazy-loaded pages (Code-Splitting por vista)
 const Home              = lazy(() => import('./pages/Home'))
 const VistaSemanal      = lazy(() => import('./pages/VistaSemanal'))
-const VistaEditable     = lazy(() => import('./pages/VistaEditable'))
+const MatrizAnualRework = lazy(() => import('./pages/MatrizAnualRework'))
 const Personas          = lazy(() => import('./pages/Personas'))
 const Registros         = lazy(() => import('./pages/Registros'))
 const Exportar          = lazy(() => import('./pages/Exportar'))
@@ -68,6 +68,7 @@ function resolveViewFromPath(pathname = window.location.pathname) {
     if (p === 'programa-split') return 'programa'
     if (p === 'semanal-rework') return 'semanal'
     if (p === 'calendario-rework') return 'calendario'
+    if (p === 'matriz-rework') return 'editable'
     if (VALID_VIEWS.includes(p)) return p
     const pref = localStorage.getItem('pref_vista_default')
     if (pref === 'sql') return 'personas'
@@ -339,7 +340,7 @@ export default function App() {
       case 'calendario':
         return <CalendarioEventos standalone onNavigate={handleNavigate} rol={rol} />
       case 'editable':
-        return <VistaEditable onNavigate={handleNavigate} />
+        return <MatrizAnualRework onNavigate={handleNavigate} />
       case 'personas':
         return (
           <Personas

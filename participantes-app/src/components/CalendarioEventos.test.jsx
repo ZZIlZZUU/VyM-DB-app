@@ -72,6 +72,8 @@ describe('CalendarioEventos component rendering', () => {
     expect(html).toContain('Calendario de la Congregación')
     expect(html).toContain('Modo administrador')
     expect(html).toContain('Nuevo evento')
+    expect(html).toContain('Día seleccionado')
+    expect(html).toContain('Agendar evento este día')
     expect(html).toContain('Semana seleccionada')
   })
 

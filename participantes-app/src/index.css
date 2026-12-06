@@ -412,3 +412,56 @@ html.density-compact #app-main table th {
 html.density-compact [data-perfil-modal] {
   font-size: 1rem;
 }
+
+/* ── Matriz Anual Rework: crosshair hover 100% CSS (cero re-renders en React) ── */
+.matriz-rework-table tbody tr {
+  contain: layout style;
+}
+
+.matriz-rework-table tbody tr:hover > td {
+  background-color: color-mix(in srgb, var(--color-surface-alt) 52%, transparent);
+}
+
+.matriz-rework-table tbody tr:hover > td[data-sticky-col="left"],
+.matriz-rework-table tbody tr:hover > td[data-total-col] {
+  background-color: var(--color-surface-alt);
+}
+
+.matriz-rework-table[data-hover-col="0"] thead th[data-col="0"],
+.matriz-rework-table[data-hover-col="1"] thead th[data-col="1"],
+.matriz-rework-table[data-hover-col="2"] thead th[data-col="2"],
+.matriz-rework-table[data-hover-col="3"] thead th[data-col="3"],
+.matriz-rework-table[data-hover-col="4"] thead th[data-col="4"],
+.matriz-rework-table[data-hover-col="5"] thead th[data-col="5"],
+.matriz-rework-table[data-hover-col="6"] thead th[data-col="6"],
+.matriz-rework-table[data-hover-col="7"] thead th[data-col="7"],
+.matriz-rework-table[data-hover-col="8"] thead th[data-col="8"],
+.matriz-rework-table[data-hover-col="9"] thead th[data-col="9"],
+.matriz-rework-table[data-hover-col="10"] thead th[data-col="10"],
+.matriz-rework-table[data-hover-col="11"] thead th[data-col="11"] {
+  background-color: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface-alt));
+  color: var(--color-accent-muted);
+  box-shadow: inset 0 -2px 0 0 var(--color-accent);
+}
+
+.matriz-rework-table[data-hover-col="0"] tbody td[data-col="0"],
+.matriz-rework-table[data-hover-col="1"] tbody td[data-col="1"],
+.matriz-rework-table[data-hover-col="2"] tbody td[data-col="2"],
+.matriz-rework-table[data-hover-col="3"] tbody td[data-col="3"],
+.matriz-rework-table[data-hover-col="4"] tbody td[data-col="4"],
+.matriz-rework-table[data-hover-col="5"] tbody td[data-col="5"],
+.matriz-rework-table[data-hover-col="6"] tbody td[data-col="6"],
+.matriz-rework-table[data-hover-col="7"] tbody td[data-col="7"],
+.matriz-rework-table[data-hover-col="8"] tbody td[data-col="8"],
+.matriz-rework-table[data-hover-col="9"] tbody td[data-col="9"],
+.matriz-rework-table[data-hover-col="10"] tbody td[data-col="10"],
+.matriz-rework-table[data-hover-col="11"] tbody td[data-col="11"] {
+  background-color: color-mix(in srgb, var(--color-surface-alt) 42%, transparent);
+}
+
+.matriz-rework-table tbody td[data-col]:hover,
+.matriz-rework-table tbody td[data-kbd-focus="true"] {
+  background-color: var(--color-accent-muted-bg) !important;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 60%, transparent);
+  z-index: 10;
+}

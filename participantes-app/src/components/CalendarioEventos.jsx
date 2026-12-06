@@ -261,6 +261,7 @@ export function CalendarioEventos({
   const [filtroTipo, setFiltroTipo] = useState('ALL')
   const [mostrarS140, setMostrarS140] = useState(true)
   const [selectedWeekMonday, setSelectedWeekMonday] = useState(null)
+  const [selectedDayIso, setSelectedDayIso] = useState(() => hoyIso)
   const [mostrarPasados, setMostrarPasados] = useState(false)
 
   // Side-sheet crear/editar evento
@@ -484,13 +485,15 @@ export function CalendarioEventos({
 
   function handleSaltarAFecha(isoStr) {
     if (!isoStr) return
-    const [y, m, d] = String(isoStr).slice(0, 10).split('-').map(Number)
+    const isoClean = String(isoStr).slice(0, 10)
+    const [y, m, d] = isoClean.split('-').map(Number)
     if (!y || !m || !d) return
     const dt = new Date(y, m - 1, d)
     setCurrentDate(new Date(y, m - 1, 1))
     const day = dt.getDay()
     const diffToMon = day === 0 ? -6 : 1 - day
-    setSelectedWeekMonday(addDaysIso(String(isoStr).slice(0, 10), diffToMon))
+    setSelectedWeekMonday(addDaysIso(isoClean, diffToMon))
+    setSelectedDayIso(isoClean)
     setVistaModo('calendario')
   }
 
@@ -691,6 +694,38 @@ export function CalendarioEventos({
 
   const metaTipoSeleccionado = getMetaTipo(eventoForm.tipo_evento, tiposEvento)
 
+  const selectedDayInfo = (() => {
+    if (!selectedDayIso) return null
+    const isoClean = String(selectedDayIso).slice(0, 10)
+    const [y, m, d] = isoClean.split('-').map(Number)
+    if (!y || !m || !d) return null
+    const dateObj = new Date(y, m - 1, d)
+    const numDiaJS = dateObj.getDay()
+    const numEntre = DIA_SEMANA_MAP[diaReunionEntreSemana] ?? 2
+    const numFin = DIA_SEMANA_MAP[diaReunionFinSemana] ?? 6
+    const esDiaReunion = numDiaJS === numEntre || numDiaJS === numFin
+    const horaReunion =
+      numDiaJS === numEntre ? horaEntreLabel : numDiaJS === numFin ? horaFinLabel : null
+    const evts = getEventosParaDia(isoClean, dateObj)
+    const reunionSuspendida =
+      esDiaReunion &&
+      evts.some(({ evt }) =>
+        ['asamblea_regional', 'asamblea_circuito', 'reunion_cancelada'].includes(
+          evt.tipo_evento
+        )
+      )
+    return {
+      iso: isoClean,
+      fechaLegible: formatFechaLegible(isoClean, true),
+      esHoy: isoClean === hoyIso,
+      esDiaReunion,
+      horaReunion,
+      reunionSuspendida,
+      eventos: evts,
+      semana: findSemanaForIso(isoClean),
+    }
+  })()
+
   const renderBadgeSemana = row => {
     if (!row.semanaPrograma) {
       if (row.semanaFallback) {
@@ -827,6 +862,7 @@ export function CalendarioEventos({
                   const ahora = new Date()
                   setCurrentDate(ahora)
                   setSelectedWeekMonday(null)
+                  setSelectedDayIso(hoyIso)
                 }}
                 className="px-2.5 py-1 text-xs font-medium rounded-lg hover:bg-surface-alt text-text2 hover:text-text1 transition-colors cursor-pointer"
               >
@@ -966,7 +1002,10 @@ export function CalendarioEventos({
                       <div className="sm:hidden flex items-center justify-between gap-2 px-2.5 py-1.5 bg-surface-alt/45 border-b border-border/50">
                         <button
                           type="button"
-                          onClick={() => setSelectedWeekMonday(row.mondayIso)}
+                          onClick={() => {
+                            setSelectedWeekMonday(row.mondayIso)
+                            setSelectedDayIso(row.mondayIso)
+                          }}
                           className="text-[11px] font-medium text-text2 flex items-center gap-1.5 cursor-pointer"
                         >
                           <span>{row.rangoCorto}</span>
@@ -1006,6 +1045,7 @@ export function CalendarioEventos({
                               })
                             } else {
                               setSelectedWeekMonday(row.mondayIso)
+                              setSelectedDayIso(row.mondayIso)
                             }
                           }}
                           title={
@@ -1065,13 +1105,28 @@ export function CalendarioEventos({
                               ].includes(evt.tipo_evento)
                             )
 
+                          const isDiaSelected = selectedDayIso === dia.iso
+
                           return (
                             <div
                               key={`${dia.iso}-${dIdx}`}
-                              onClick={() => setSelectedWeekMonday(row.mondayIso)}
+                              onClick={() => {
+                                setSelectedWeekMonday(row.mondayIso)
+                                setSelectedDayIso(dia.iso)
+                              }}
+                              onDoubleClick={() => {
+                                if (!canEdit) return
+                                const sem = findSemanaForIso(dia.iso)
+                                handleOpenCrear({
+                                  fecha_efectiva: dia.iso,
+                                  semana_id: sem?.id || '',
+                                })
+                              }}
                               className={`min-h-[88px] sm:min-h-[104px] p-1.5 flex flex-col justify-between border-r border-border/70 last:border-r-0 transition-colors cursor-pointer group ${
-                                !dia.esMesActual
-                                  ? 'bg-surface-alt/45'
+                                isDiaSelected
+                                  ? 'bg-accent-muted-bg/35 ring-2 ring-inset ring-accent/70'
+                                  : !dia.esMesActual
+                                  ? 'bg-surface-alt/45 hover:bg-surface-alt/65'
                                   : esFinCol
                                   ? 'bg-surface-alt/20 hover:bg-surface-alt/60'
                                   : 'bg-transparent hover:bg-surface-alt/55'
@@ -1083,6 +1138,8 @@ export function CalendarioEventos({
                                   className={`text-xs font-mono leading-none rounded-md w-6 h-6 flex items-center justify-center ${
                                     dia.esHoy
                                       ? 'bg-sky-500 text-white font-semibold'
+                                      : isDiaSelected
+                                      ? 'bg-accent/15 text-accent font-semibold'
                                       : dia.esMesActual
                                       ? 'text-text2 font-medium group-hover:text-text1'
                                       : 'text-zinc-300 dark:text-zinc-700'
@@ -1197,6 +1254,100 @@ export function CalendarioEventos({
 
             {/* ── PANEL INSPECTOR LATERAL DERECHO ── */}
             <aside className="p-4 sm:p-5 bg-surface-alt/25 space-y-5 flex flex-col justify-start border-t xl:border-t-0 border-border">
+              {/* Tarjeta 0: Día seleccionado */}
+              {selectedDayInfo && (
+                <div className="space-y-2.5 pb-4 border-b border-border/80">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-text3">
+                        Día seleccionado
+                      </span>
+                      <h3 className="font-display text-sm font-medium text-text1 leading-snug mt-0.5 capitalize">
+                        {selectedDayInfo.fechaLegible}
+                      </h3>
+                    </div>
+                    {selectedDayInfo.esHoy && (
+                      <Badge variant="info" size="xs">
+                        Hoy
+                      </Badge>
+                    )}
+                  </div>
+
+                  {selectedDayInfo.esDiaReunion && (
+                    <div
+                      className={`text-[11px] flex items-center gap-1.5 ${
+                        selectedDayInfo.reunionSuspendida
+                          ? 'text-red-600 dark:text-red-400 line-through'
+                          : 'text-text2'
+                      }`}
+                    >
+                      <Clock className="w-3 h-3 shrink-0 text-text3" />
+                      <span>
+                        {selectedDayInfo.reunionSuspendida
+                          ? 'Reunión ordinaria suspendida'
+                          : `Reunión ordinaria · ${selectedDayInfo.horaReunion}`}
+                      </span>
+                    </div>
+                  )}
+
+                  {selectedDayInfo.eventos.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {selectedDayInfo.eventos.map(({ evt, diaIndice, totalDias }) => {
+                        const meta = getMetaTipo(evt.tipo_evento)
+                        return (
+                          <button
+                            key={`${evt.id}-${diaIndice}`}
+                            type="button"
+                            onClick={() => handleOpenEditar(evt)}
+                            className="w-full text-left p-2.5 rounded-xl bg-surface hover:bg-surface-alt border border-border hover:border-accent/40 transition-colors cursor-pointer space-y-0.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-text2 truncate">
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 ${meta.dotClass}`}
+                                />
+                                <span className="truncate">{evt.titulo_evento}</span>
+                              </span>
+                              {totalDias > 1 && (
+                                <span className="text-[10px] font-mono text-text3 shrink-0">
+                                  {diaIndice}/{totalDias}
+                                </span>
+                              )}
+                            </div>
+                            {evt.nombre_visitante && (
+                              <p className="text-[11px] text-emerald-700 dark:text-emerald-300 pl-3.5 truncate">
+                                {evt.nombre_visitante}
+                              </p>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-text3">
+                      Sin eventos programados para este día.
+                    </p>
+                  )}
+
+                  {canEdit && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      icon={Plus}
+                      className="w-full"
+                      onClick={() =>
+                        handleOpenCrear({
+                          fecha_efectiva: selectedDayInfo.iso,
+                          semana_id: selectedDayInfo.semana?.id || '',
+                        })
+                      }
+                    >
+                      Agendar evento este día
+                    </Button>
+                  )}
+                </div>
+              )}
+
               {/* Tarjeta 1: Semana seleccionada */}
               {selectedRow && (
                 <div className="space-y-3.5">

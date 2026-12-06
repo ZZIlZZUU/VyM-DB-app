@@ -99,7 +99,7 @@ export const NAV_ITEMS = [
     label: 'Matriz Anual',
     section: 'Participantes',
     shortcut: '1',
-    keywords: ['matriz anual', 'matriz', 'cuadricula', 'editable', '12 meses', 'mapa de calor', 'rotacion'],
+    keywords: ['matriz anual', 'matriz', 'cuadricula', 'editable', '12 meses', 'badges', 'asignaciones', 'rotacion'],
   },
   {
     id: 'personas',

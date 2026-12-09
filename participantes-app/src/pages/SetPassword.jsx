@@ -11,6 +11,13 @@ import { EmptyState } from '../components/ui/EmptyState'
 
 const STRENGTH_BAR_COLORS = ['bg-danger', 'bg-danger', 'bg-amber', 'bg-blue', 'bg-accent']
 
+function urlHasInviteType() {
+  if (typeof window === 'undefined') return false
+  const params = new URLSearchParams(window.location.search || '')
+  const hashParams = new URLSearchParams(String(window.location.hash || '').replace(/^#/, ''))
+  return params.get('type') === 'invite' || hashParams.get('type') === 'invite'
+}
+
 export default function SetPassword() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -26,35 +33,57 @@ export default function SetPassword() {
   const navigate = useNavigate()
 
   useEffect(() => {
+    if (urlHasInviteType()) {
+      navigate(`/completar-registro${window.location.search || ''}${window.location.hash || ''}`, {
+        replace: true,
+      })
+      return undefined
+    }
+
+    let ignore = false
     const timer = setTimeout(() => {
-      setTimedOut(true)
+      if (!ignore) setTimedOut(true)
     }, 5000)
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
-        setUserEmail(session.user?.email || '')
-        setReady(true)
-        clearTimeout(timer)
+    async function handleSession(session) {
+      if (ignore || !session) return
+      clearTimeout(timer)
+      const emailClean = (session.user?.email || '').trim().toLowerCase()
+      if (emailClean) {
+        const { data: ua } = await supabase
+          .from('usuarios_autorizados')
+          .select('*')
+          .ilike('email', emailClean)
+          .maybeSingle()
+
+        if (ignore) return
+        if (ua?.registro_completado === false) {
+          navigate('/completar-registro', { replace: true })
+          return
+        }
       }
+      setUserEmail(emailClean)
+      setReady(true)
+    }
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      handleSession(session)
     })
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') {
-        if (session) {
-          setUserEmail(session.user?.email || '')
-          setReady(true)
-          clearTimeout(timer)
-        }
+        handleSession(session)
       }
     })
 
     return () => {
+      ignore = true
       clearTimeout(timer)
       subscription.unsubscribe()
     }
-  }, [])
+  }, [navigate])
 
   const strength = useMemo(
     () => evaluarFortalezaPassword(password, { email: userEmail }),

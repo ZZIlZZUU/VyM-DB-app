@@ -6,10 +6,11 @@ import { queryClient } from './core/queryClient'
 import ProtectedRoute from './components/ProtectedRoute'
 import './index.css'
 
-const Login       = lazy(() => import('./pages/Login'))
-const SetPassword = lazy(() => import('./pages/SetPassword'))
-const S140Preview = lazy(() => import('./pages/S140Preview'))
-const App         = lazy(() => import('./App'))
+const Login             = lazy(() => import('./pages/Login'))
+const SetPassword       = lazy(() => import('./pages/SetPassword'))
+const CompletarRegistro = lazy(() => import('./pages/CompletarRegistro'))
+const S140Preview       = lazy(() => import('./pages/S140Preview'))
+const App               = lazy(() => import('./App'))
 
 function RouteFallback() {
   return (
@@ -28,6 +29,7 @@ createRoot(document.getElementById('root')).render(
             {/* Rutas públicas */}
             <Route path="/login" element={<Login />} />
             <Route path="/set-password" element={<SetPassword />} />
+            <Route path="/completar-registro" element={<CompletarRegistro />} />
 
             {/* Ruta dedicada para vista previa e impresión de S-140 (sin shell de app) */}
             <Route

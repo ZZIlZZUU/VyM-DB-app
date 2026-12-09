@@ -7,9 +7,17 @@ import { limpiarDatosSensiblesLogout, registrarEventoSeguridad } from '../lib/se
 import { EmptyState } from './ui/EmptyState'
 import MfaChallengeCard from './MfaChallengeCard'
 
+function urlHasInviteType() {
+  if (typeof window === 'undefined') return false
+  const params = new URLSearchParams(window.location.search || '')
+  const hashParams = new URLSearchParams(String(window.location.hash || '').replace(/^#/, ''))
+  return params.get('type') === 'invite' || hashParams.get('type') === 'invite'
+}
+
 export default function ProtectedRoute({ children }) {
   const [session, setSession] = useState(undefined) // undefined = cargando sesión
   const [autorizado, setAutorizado] = useState(undefined) // undefined = cargando comprobación DB
+  const [pendingOnboarding, setPendingOnboarding] = useState(false)
   const [mfaChallenge, setMfaChallenge] = useState(null) // null = no requerido/cargando, { factorId, email } = pendiente AAL2
   const [totpCode, setTotpCode] = useState('')
   const [mfaError, setMfaError] = useState('')
@@ -21,6 +29,7 @@ export default function ProtectedRoute({ children }) {
     const cleanEmail = userObj?.email?.trim().toLowerCase()
     if (!cleanEmail) {
       setAutorizado(false)
+      setPendingOnboarding(false)
       setMfaChallenge(null)
       return
     }
@@ -30,7 +39,7 @@ export default function ProtectedRoute({ children }) {
       const [authRes, aalRes] = await Promise.allSettled([
         supabase
           .from('usuarios_autorizados')
-          .select('activo')
+          .select('*')
           .ilike('email', cleanEmail)
           .single(),
         supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
@@ -43,9 +52,19 @@ export default function ProtectedRoute({ children }) {
 
       if (error || !data || data.activo !== true) {
         setAutorizado(false)
+        setPendingOnboarding(false)
         setMfaChallenge(null)
         return
       }
+
+      if (data.registro_completado === false || urlHasInviteType()) {
+        setPendingOnboarding(true)
+        setMfaChallenge(null)
+        setAutorizado(true)
+        return
+      }
+
+      setPendingOnboarding(false)
 
       const aal = aalRes.status === 'fulfilled' ? aalRes.value?.data : null
       if (aal?.nextLevel === 'aal2' && aal?.currentLevel !== 'aal2') {
@@ -211,6 +230,11 @@ export default function ProtectedRoute({ children }) {
         </div>
       </div>
     )
+  }
+
+  // Invitado pendiente de definir su nombre y contraseña
+  if (pendingOnboarding) {
+    return <Navigate to="/completar-registro" replace />
   }
 
   // Sesión requiere completar verificación 2FA (AAL2) antes de exponer la app

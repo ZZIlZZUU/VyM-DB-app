@@ -56,13 +56,13 @@ export function Sheet({
         <Drawer.Portal>
           <Drawer.Overlay className="fixed inset-0 z-50 bg-black/50 dark:bg-black/70 backdrop-blur-[2px]" />
           <Drawer.Content
-            className={`fixed inset-x-0 bottom-0 z-50 mt-16 flex max-h-[88dvh] flex-col rounded-t-2xl border-t border-zinc-200 dark:border-zinc-800 bg-surface shadow-2xl outline-none ${className}`}
+            className={`fixed inset-x-0 bottom-0 z-50 mt-16 flex max-h-[88dvh] flex-col rounded-t-2xl border-t border-border bg-surface shadow-2xl outline-none ${className}`}
           >
             {/* Drag Handle Pill */}
-            <div className="mx-auto mt-2.5 mb-1 h-1.5 w-10 shrink-0 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+            <div className="mx-auto mt-2.5 mb-1 h-1.5 w-10 shrink-0 rounded-full bg-border2" />
 
             {/* Header */}
-            <div className="flex items-center justify-between px-5 py-3 border-b border-zinc-100 dark:border-zinc-800/60 shrink-0">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-border shrink-0">
               <div className="flex flex-col gap-0.5 pr-4">
                 {title ? (
                   <Drawer.Title className="text-base font-semibold text-text1 tracking-tight">
@@ -95,7 +95,7 @@ export function Sheet({
 
             {/* Footer */}
             {footer && (
-              <div className="flex items-center justify-end gap-2 px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-zinc-100 dark:border-zinc-800/60 bg-zinc-50/50 dark:bg-zinc-900/30 shrink-0">
+              <div className="flex items-center justify-end gap-2 px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-border bg-surface-alt/50 shrink-0">
                 {footer}
               </div>
             )}
@@ -118,10 +118,10 @@ export function Sheet({
 
       {/* Slide-over panel */}
       <div
-        className={`relative z-10 flex flex-col w-full ${widthClass} h-full bg-surface border-l border-zinc-200 dark:border-zinc-800/80 shadow-2xl shadow-black/20 animate-slide-left ${className}`}
+        className={`relative z-10 flex flex-col w-full ${widthClass} h-full bg-surface border-l border-border shadow-2xl shadow-black/20 animate-slide-left ${className}`}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100 dark:border-zinc-800/60 shrink-0">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border shrink-0">
           <div className="flex flex-col gap-0.5 pr-4">
             {title && (
               <h2 className="text-base font-semibold text-text1 tracking-tight">
@@ -152,7 +152,7 @@ export function Sheet({
 
         {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-zinc-100 dark:border-zinc-800/60 bg-zinc-50/50 dark:bg-zinc-900/30 shrink-0">
+          <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border bg-surface-alt/50 shrink-0">
             {footer}
           </div>
         )}

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getHoyLocalIso } from '../../lib/fechas'
 import { usePersonasQuery, useParticipacionesQuery } from '../../core/queries/useAppQueries'
 import { invalidateAppQueries, QUERY_KEYS } from '../../core/queryClient'
 import { useToast } from '../useToast'
@@ -84,7 +85,7 @@ export function usePersonasController({
       if (!clave) return
       setLoadingHistorial(true)
       try {
-        const hoyStr = new Date().toISOString().slice(0, 10)
+        const hoyStr = getHoyLocalIso()
 
         const [asigRes, partRes] = await Promise.all([
           supabase
@@ -109,8 +110,9 @@ export function usePersonasController({
 
         const futuras = (asigRes.data || [])
           .filter(a => {
-            const fIni = a.programa_partes?.programa_semanas?.fecha_inicio
-            return fIni && String(fIni).slice(0, 10) >= hoyStr
+            const sem = a.programa_partes?.programa_semanas
+            const fFin = sem?.fecha_fin || sem?.fecha_inicio
+            return fFin && String(fFin).slice(0, 10) >= hoyStr
           })
           .sort((a, b) => {
             const fa = a.programa_partes?.programa_semanas?.fecha_inicio || ''
@@ -145,8 +147,8 @@ export function usePersonasController({
   const conteosAnio = useMemo(() => {
     const map = {}
     for (const part of participaciones) {
-      if (!part.clave) continue
-      if (part.fecha && !part.fecha.startsWith(currentYear)) continue
+      if (!part.clave || !part.fecha) continue
+      if (!String(part.fecha).startsWith(currentYear)) continue
       map[part.clave] = (map[part.clave] || 0) + 1
     }
     return map
@@ -155,12 +157,14 @@ export function usePersonasController({
   const coolingPorClave = useMemo(() => {
     const hoy = new Date()
     const hoyMid = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate(), 23, 59, 59)
-    const hoyIso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`
+    const hoyIso = getHoyLocalIso(hoy)
     const ultimaPorClave = new Map()
 
     for (const part of participaciones) {
-      if (!part?.clave || !part?.fecha || part.fecha > hoyIso) continue
-      const parsed = new Date(`${part.fecha}T12:00:00`)
+      if (!part?.clave || !part?.fecha) continue
+      const fechaIso = String(part.fecha).slice(0, 10)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaIso) || fechaIso > hoyIso) continue
+      const parsed = new Date(`${fechaIso}T12:00:00`)
       if (Number.isNaN(parsed.getTime())) continue
       const prev = ultimaPorClave.get(part.clave)
       if (!prev || parsed > prev) {
@@ -417,7 +421,8 @@ export function usePersonasController({
 
       if ((partCount || 0) > 0 || (asigCount || 0) > 0) {
         toastError(
-          `No se puede eliminar a ${persona.nombre} porque tiene ${partCount || 0} participaciones y ${asigCount || 0} asignaciones registradas. Para ocultarlo sin perder el historial, puedes deshabilitarlo.`
+          `No se puede eliminar a ${persona.nombre} porque tiene ${partCount || 0} participaciones y ${asigCount || 0} asignaciones registradas. Para ocultarlo sin perder el historial, puedes deshabilitarlo.`,
+          6000
         )
         setSaving(false)
         return

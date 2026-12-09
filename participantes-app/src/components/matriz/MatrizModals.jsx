@@ -12,24 +12,29 @@ import {
 } from './matrizUtils'
 
 export function TypeBadge({ tipo, onClick, title, className = '' }) {
+  const interactive = typeof onClick === 'function'
   if (!tipo) {
     return (
       <span
         onClick={onClick}
-        title={title || 'Click para ver/editar'}
-        className="inline-flex items-center justify-center w-6 h-4 text-zinc-300 dark:text-zinc-700 text-[10px] cursor-pointer hover:text-text3 transition-colors"
+        title={title || (interactive ? 'Click para ver/editar' : undefined)}
+        className={`inline-flex items-center justify-center w-6 h-4 text-text3/60 text-[10px] transition-colors ${
+          interactive ? 'cursor-pointer hover:text-text2' : ''
+        }`}
       >
         ·
       </span>
     )
   }
-  const style = BADGE_STYLES[tipo] || 'bg-zinc-100 dark:bg-zinc-800 text-text2 border-zinc-200 dark:border-zinc-700'
+  const style = BADGE_STYLES[tipo] || 'bg-surface-alt text-text2 border-border'
 
   return (
     <span
       onClick={onClick}
       title={title}
-      className={`inline-flex items-center justify-center min-w-5 h-4 px-1 rounded text-[10px] font-semibold font-mono border select-none cursor-pointer transition-all duration-100 hover:scale-105 active:scale-95 ${style} ${className}`}
+      className={`inline-flex items-center justify-center min-w-5 h-4 px-1 rounded text-[10px] font-semibold font-mono border select-none transition-transform duration-100 ${
+        interactive ? 'cursor-pointer hover:scale-105 active:scale-95' : ''
+      } ${style} ${className}`}
     >
       {tipo}
     </span>
@@ -40,7 +45,7 @@ export function TipoChips({ tipos, selected, onSelect }) {
   return (
     <div className="flex flex-wrap gap-1.5 mt-1">
       {tipos.map(t => {
-        const style = BADGE_STYLES[t] || 'bg-zinc-100 dark:bg-zinc-800 text-text2'
+        const style = BADGE_STYLES[t] || 'bg-surface-alt text-text2 border-border'
         const isSelected = selected === t
 
         return (
@@ -50,11 +55,11 @@ export function TipoChips({ tipos, selected, onSelect }) {
             onClick={() => onSelect(isSelected ? '' : t)}
             className={`px-2 py-1 rounded-lg text-xs font-mono font-medium border transition-all cursor-pointer ${
               isSelected
-                ? `${style} ring-1 ring-emerald-500/40 font-bold shadow-2xs`
-                : 'bg-zinc-100/60 dark:bg-zinc-900/60 text-text3 border-zinc-200/80 dark:border-zinc-800 hover:text-text1 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                ? `${style} ring-2 ring-accent/40 font-bold shadow-2xs`
+                : 'bg-surface-alt/65 text-text3 border-border hover:text-text1 hover:bg-surface-alt'
             }`}
           >
-            {t} <span className="font-sans font-normal text-[11px] opacity-80">{TIPO_LABEL[t]}</span>
+            {t} <span className="font-sans font-normal text-[11px] opacity-80">{TIPO_LABEL[t] || t}</span>
           </button>
         )
       })}
@@ -107,7 +112,7 @@ export function MatCellModal({ open, onClose, persona, mesIdx, registros, onNavi
           recs.map(r => (
             <div
               key={r.id}
-              className="p-3 rounded-lg bg-zinc-50/70 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between"
+              className="p-3 rounded-lg bg-surface-alt/55 border border-border flex items-center justify-between"
             >
               <div className="flex items-center gap-2.5">
                 <TypeBadge tipo={r.tipo} />
@@ -116,7 +121,7 @@ export function MatCellModal({ open, onClose, persona, mesIdx, registros, onNavi
                 </span>
               </div>
               {r.fecha && (
-                <span className="text-xs text-text3 bg-surface dark:bg-zinc-800 px-2 py-0.5 rounded border border-zinc-200/60 dark:border-zinc-700/60 font-medium">
+                <span className="text-xs text-text3 bg-surface px-2 py-0.5 rounded border border-border font-medium">
                   {formatFechaLegible(r.fecha)}
                 </span>
               )}
@@ -141,16 +146,14 @@ function AncCellModalBody({ persona, mesIdx, registros, onAdd, onDelete, eventos
     .sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')))
 
   const impactoFecha = useMemo(() => {
-    if (!nuevaFecha || !eventos?.length) return null
-    const evt = eventos.find(
-      e => e.fecha_original === nuevaFecha || e.fecha_efectiva === nuevaFecha
+    if (!nuevaFecha || !Array.isArray(eventos) || eventos.length === 0) return null
+    const impacto = getImpactoEventoSemana(
+      { fecha_inicio: nuevaFecha, fecha_fin: nuevaFecha },
+      eventos,
+      config?.diaReunionEntreSemana || 'Martes',
+      config?.diaReunionFinSemana || 'Sábado'
     )
-    if (!evt) return null
-    return getImpactoEventoSemana(
-      evt,
-      config?.dia_reunion_entre_semana || 'jueves',
-      config?.dia_reunion_fin_semana || 'sabado'
-    )
+    return impacto?.evento ? impacto : null
   }, [nuevaFecha, eventos, config])
 
   async function handleAdd() {
@@ -175,11 +178,11 @@ function AncCellModalBody({ persona, mesIdx, registros, onAdd, onDelete, eventos
     <div className="space-y-5 py-1">
       {/* Asignaciones existentes */}
       <div className="space-y-2">
-        <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 uppercase tracking-wider block">
+        <span className="text-[10px] font-mono text-text3 uppercase tracking-wider block">
           Asignaciones del mes ({recsDelMes.length})
         </span>
         {recsDelMes.length === 0 ? (
-          <div className="p-4 rounded-lg border border-dashed border-zinc-200 dark:border-zinc-800 text-center text-xs text-text3">
+          <div className="p-4 rounded-lg border border-dashed border-border text-center text-xs text-text3">
             No hay asignaciones registradas en {MESES[mesIdx]}.
           </div>
         ) : (
@@ -187,7 +190,7 @@ function AncCellModalBody({ persona, mesIdx, registros, onAdd, onDelete, eventos
             {recsDelMes.map(r => (
               <div
                 key={r.id}
-                className="p-2.5 rounded-lg bg-zinc-50/70 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between gap-2"
+                className="p-2.5 rounded-lg bg-surface-alt/55 border border-border flex items-center justify-between gap-2"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <TypeBadge tipo={r.tipo} />
@@ -204,14 +207,14 @@ function AncCellModalBody({ persona, mesIdx, registros, onAdd, onDelete, eventos
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   {r.fecha && (
-                    <span className="text-xs font-mono text-text3 bg-surface dark:bg-zinc-800 px-2 py-0.5 rounded border border-zinc-200/60 dark:border-zinc-700/60">
+                    <span className="text-xs font-mono text-text3 bg-surface px-2 py-0.5 rounded border border-border">
                       {formatFechaLegible(r.fecha)}
                     </span>
                   )}
                   <button
                     type="button"
                     onClick={() => onDelete(r.id)}
-                    className="p-1.5 rounded-md text-text3 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
+                    className="p-1.5 rounded-md text-text3 hover:text-danger hover:bg-danger-bg transition-colors cursor-pointer"
                     title="Eliminar participación"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -224,8 +227,8 @@ function AncCellModalBody({ persona, mesIdx, registros, onAdd, onDelete, eventos
       </div>
 
       {/* Formulario para nueva asignación */}
-      <div className="p-3.5 rounded-xl bg-zinc-50/80 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 space-y-3">
-        <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 uppercase tracking-wider block">
+      <div className="p-3.5 rounded-xl bg-surface-alt/60 border border-border space-y-3">
+        <span className="text-[10px] font-mono text-text3 uppercase tracking-wider block">
           Agregar nueva asignación
         </span>
 
@@ -274,7 +277,7 @@ function AncCellModalBody({ persona, mesIdx, registros, onAdd, onDelete, eventos
             size="sm"
             icon={Plus}
             loading={saving}
-            disabled={!nuevoTipo}
+            disabled={!nuevoTipo || !nuevaFecha}
             onClick={handleAdd}
           >
             Agregar al mes

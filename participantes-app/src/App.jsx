@@ -91,6 +91,7 @@ export default function App() {
   const [userName, setUserName] = useState('')
   const [userAvatarUrl, setUserAvatarUrl] = useState(null)
   const [rol, setRol] = useState('editor')
+  const [rolLoaded, setRolLoaded] = useState(false)
   const [rtStatus, setRtStatus] = useState('conectando')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [perfilOpen, setPerfilOpen] = useState(false)
@@ -138,8 +139,10 @@ export default function App() {
       setSelectedPersonaClave(params.personaClave)
       setSelectedPersonaTab(params.personaTab || 'historial')
     }
-    if (params?.tab) {
-      setConfiguracionInitialTab(params.tab)
+    if (targetView === 'configuracion') {
+      setConfiguracionInitialTab(params?.tab || null)
+    } else {
+      setConfiguracionInitialTab(null)
     }
     if (params?.filterUserEmail !== undefined) {
       setHistorialUserFilter(params.filterUserEmail || 'ALL')
@@ -255,23 +258,27 @@ export default function App() {
   useEffect(() => {
     let ignore = false
     async function initUser() {
-      const {
-        data: { user: currentUser },
-      } = await supabase.auth.getUser()
-      if (ignore) return
-      setUser(currentUser)
-      if (currentUser?.email) {
-        const { data: ua } = await supabase
-          .from('usuarios_autorizados')
-          .select('*')
-          .eq('email', currentUser.email)
-          .single()
+      try {
+        const {
+          data: { user: currentUser },
+        } = await supabase.auth.getUser()
         if (ignore) return
-        setRol(ua?.rol ?? 'editor')
-        setUserName(ua?.nombre ?? '')
-        setUserAvatarUrl(resolveUserAvatar(currentUser, ua))
-      } else {
-        setUserAvatarUrl(resolveUserAvatar(currentUser, null))
+        setUser(currentUser)
+        if (currentUser?.email) {
+          const { data: ua } = await supabase
+            .from('usuarios_autorizados')
+            .select('*')
+            .eq('email', currentUser.email)
+            .single()
+          if (ignore) return
+          setRol(ua?.rol ?? 'editor')
+          setUserName(ua?.nombre ?? '')
+          setUserAvatarUrl(resolveUserAvatar(currentUser, ua))
+        } else {
+          setUserAvatarUrl(resolveUserAvatar(currentUser, null))
+        }
+      } finally {
+        if (!ignore) setRolLoaded(true)
       }
     }
     initUser()
@@ -367,6 +374,9 @@ export default function App() {
           />
         )
       case 'usuarios':
+        if (!rolLoaded) {
+          return <SkeletonList rows={5} cols={4} />
+        }
         if (rol !== 'admin') {
           return (
             <div className="py-20 px-4">
@@ -375,13 +385,9 @@ export default function App() {
                 title="Acceso restringido"
                 description="El módulo de gestión de usuarios y accesos está reservado exclusivamente para cuentas con rol de Administrador."
                 action={
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('home')}
-                    className="px-4 py-2 bg-surface hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-text1 rounded-lg transition-colors cursor-pointer shadow-2xs"
-                  >
+                  <Button variant="outline" size="sm" onClick={() => handleNavigate('home')}>
                     Volver al Inicio
-                  </button>
+                  </Button>
                 }
               />
             </div>
@@ -389,6 +395,9 @@ export default function App() {
         }
         return <Usuarios currentUser={user} currentRol={rol} />
       case 'configuracion':
+        if (!rolLoaded) {
+          return <SkeletonList rows={5} cols={4} />
+        }
         if (rol !== 'admin') {
           return (
             <div className="py-20 px-4">
@@ -397,19 +406,21 @@ export default function App() {
                 title="Acceso restringido"
                 description="El módulo de configuración de la congregación y parámetros del sistema está reservado exclusivamente para cuentas con rol de Administrador."
                 action={
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('home')}
-                    className="px-4 py-2 bg-surface hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-text1 rounded-lg transition-colors cursor-pointer shadow-2xs"
-                  >
+                  <Button variant="outline" size="sm" onClick={() => handleNavigate('home')}>
                     Volver al Inicio
-                  </button>
+                  </Button>
                 }
               />
             </div>
           )
         }
-        return <Configuracion onNavigate={handleNavigate} initialTab={configuracionInitialTab} />
+        return (
+          <Configuracion
+            onNavigate={handleNavigate}
+            initialTab={configuracionInitialTab}
+            onClearInitialTab={() => setConfiguracionInitialTab(null)}
+          />
+        )
       case 'exportar':
         return <Exportar />
       case 'estadisticas':
@@ -420,6 +431,7 @@ export default function App() {
             key={historialUserFilter}
             currentUser={user}
             initialUserEmail={historialUserFilter}
+            rtStatus={rtStatus}
           />
         )
       default:
@@ -569,6 +581,7 @@ export default function App() {
             isOpen={shortcutsModalOpen}
             onClose={() => setShortcutsModalOpen(false)}
             onNavigate={handleNavigate}
+            rol={rol}
           />
         )}
       </Suspense>

@@ -7,6 +7,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { formatFechaLegible } from '../../../lib/fechas'
+import { normalizarTipo } from '../../../lib/asignacionesSugeridas'
 import { TIPO_LABEL } from '../../../components/matriz/matrizUtils'
 import { TypeBadge } from '../../../components/matriz/MatrizModals'
 import { SkeletonList } from '../../../components/Skeleton'
@@ -16,6 +17,7 @@ import { EmptyState } from '../../../components/ui/EmptyState'
 export function RegistrosMobile({
   loading,
   personas,
+  allPersonas,
   filtered,
   paginated,
   search,
@@ -39,7 +41,7 @@ export function RegistrosMobile({
 }) {
   if (loading) {
     return (
-      <div className="bg-surface border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+      <div className="bg-surface border border-border rounded-2xl p-4">
         <SkeletonList rows={6} cols={3} />
       </div>
     )
@@ -48,7 +50,7 @@ export function RegistrosMobile({
   if (filtered.length === 0) {
     const hasFilters = Boolean(search || filterMes || filterLista)
     return (
-      <div className="bg-surface border border-zinc-200 dark:border-zinc-800 rounded-xl py-10 px-4">
+      <div className="bg-surface border border-border rounded-2xl py-10 px-4">
         <EmptyState
           icon={FileEdit}
           title="No se encontraron registros"
@@ -78,6 +80,9 @@ export function RegistrosMobile({
     )
   }
 
+  const allPageSelected =
+    paginated.length > 0 && paginated.every(r => seleccionados.has(r.id))
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between px-1 text-[11px] text-text3">
@@ -88,13 +93,36 @@ export function RegistrosMobile({
             ? ` (de ${totalUnfiltered})`
             : ''}
         </span>
-        <span className="font-mono">Toca para editar</span>
+        {modoSeleccion ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSeleccionados(prev => {
+                const next = new Set(prev)
+                paginated.forEach(r => {
+                  if (allPageSelected) next.delete(r.id)
+                  else next.add(r.id)
+                })
+                return next
+              })
+            }}
+            className="font-mono text-accent hover:underline cursor-pointer"
+          >
+            {allPageSelected ? 'Deseleccionar pág.' : 'Seleccionar pág.'}
+          </button>
+        ) : (
+          <span className="font-mono">Toca para editar</span>
+        )}
       </div>
 
       <div className="space-y-2">
         {paginated.map(r => {
-          const per = personas.find(p => p.clave === r.clave)
+          const per =
+            personas.find(p => p.clave === r.clave) ||
+            allPersonas?.find(p => p.clave === r.clave)
           const isSelected = seleccionados.has(r.id)
+          const tipoCanon = normalizarTipo(r.tipo) || r.tipo
+          const tipoLabel = TIPO_LABEL[tipoCanon] || TIPO_LABEL[r.tipo] || tipoCanon
 
           return (
             <div
@@ -133,23 +161,23 @@ export function RegistrosMobile({
                         })
                       }}
                       onClick={e => e.stopPropagation()}
-                      className="mt-1 rounded border-zinc-300 dark:border-zinc-700 text-accent focus:ring-accent cursor-pointer shrink-0"
+                      className="mt-1 rounded border-border2 accent-accent cursor-pointer shrink-0"
                     />
                   )}
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-sm font-semibold text-text1 truncate">
-                        {per?.nombre || r.clave}
+                        {per?.nombre || r.nombre || r.clave}
                       </span>
-                      <span className="font-mono text-[10px] font-semibold px-1.5 py-0.2 rounded bg-surface-alt text-text2 border border-border">
+                      <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-surface-alt text-text2 border border-border">
                         {r.clave}
                       </span>
                     </div>
 
                     <div className="flex items-center flex-wrap gap-2 mt-1.5">
-                      <TypeBadge tipo={r.tipo} />
+                      <TypeBadge tipo={tipoCanon} />
                       <span className="text-xs text-text2">
-                        {TIPO_LABEL[r.tipo] || r.tipo}
+                        {tipoLabel}
                       </span>
                       <span className="text-[11px] font-mono text-text3">
                         · {formatFechaLegible(r.fecha)}
@@ -179,11 +207,11 @@ export function RegistrosMobile({
                     <Pencil className="w-4 h-4 text-text2" />
                   </Button>
                   <Button
-                    variant="ghost"
+                    variant="dangerGhost"
                     size="iconSm"
                     onClick={() => handleDelete(r.id)}
                     aria-label="Eliminar registro"
-                    className="min-w-[36px] min-h-[36px] text-text3 hover:text-red-500"
+                    className="min-w-[36px] min-h-[36px]"
                   >
                     <Trash2 className="w-4 h-4" />
                   </Button>
@@ -196,7 +224,7 @@ export function RegistrosMobile({
 
       {/* Paginación Móvil */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between px-3 py-2.5 bg-surface border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl text-xs">
+        <div className="flex items-center justify-between px-3 py-2.5 bg-surface border border-border rounded-2xl text-xs">
           <Button
             variant="outline"
             size="sm"
@@ -212,11 +240,11 @@ export function RegistrosMobile({
           <Button
             variant="outline"
             size="sm"
+            iconRight={ChevronRight}
             disabled={page >= totalPages}
             onClick={() => setPage(p => Math.min(totalPages, p + 1))}
           >
             Siguiente
-            <ChevronRight className="w-3.5 h-3.5 ml-1" />
           </Button>
         </div>
       )}

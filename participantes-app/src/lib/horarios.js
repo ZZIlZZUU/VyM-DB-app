@@ -25,7 +25,7 @@ export function minutesToTime(totalMinutes) {
  */
 export function formatHora12(val) {
   if (val == null) return ''
-  let mins = 0
+  let mins
   if (typeof val === 'number') {
     mins = val
   } else if (typeof val === 'string') {
@@ -177,7 +177,6 @@ export function obtenerHorariosS140(semana, configOpciones = '19:00') {
   const filasCustom = (isObj && configOpciones.horarioPersonalizadoFilas) || {}
   const modoTBGlobal = (isObj && configOpciones.horarioModoTb) || 'estatico'
   const offsetSMTGlobal = isObj && configOpciones.horarioOffsetSmt != null ? Number(configOpciones.horarioOffsetSmt) : 30
-  const modoSMTGlobal = (isObj && configOpciones.horarioModoSmt) || 'dinamico'
   const offsetCancionVCGlobal = isObj && configOpciones.horarioOffsetCancionVc != null ? Number(configOpciones.horarioOffsetCancionVc) : 45
   const offsetVCGlobal = isObj && configOpciones.horarioOffsetVc != null ? Number(configOpciones.horarioOffsetVc) : 50
   const modoVCGlobal = (isObj && configOpciones.horarioModoVc) || 'estatico'
@@ -303,7 +302,7 @@ export function obtenerHorariosS140(semana, configOpciones = '19:00') {
   for (let i = 0; i < partesSMTProcesar.length; i++) {
     const p = partesSMTProcesar[i]
     const dur = extraerDuracion(p) || 4
-    const defaultModo = i === 0 ? (modoSMTGlobal === 'estatico' ? 'estatico' : 'estatico') : 'dinamico'
+    const defaultModo = i === 0 ? 'estatico' : 'dinamico'
     const defaultOffset = offsetSMTGlobal + (i === 0 ? 0 : i * 4)
 
     const fSmt = procesarFila({

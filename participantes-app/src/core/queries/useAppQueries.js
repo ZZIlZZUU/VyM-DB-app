@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { getImpactoEventoSemana } from '../../lib/fechas'
+import { SYSTEM_EMAIL_MARKERS_LIST } from '../../lib/auditoria'
 import { parseConfigRows, CONFIG_DEFAULTS } from '../../hooks/useConfiguracion'
 import { QUERY_KEYS } from '../queryClient'
 
@@ -228,6 +229,28 @@ export function useUsuariosQuery(options = {}) {
   })
 }
 
+export async function fetchUsuariosAccesoEstado() {
+  const { data, error } = await supabase.rpc('obtener_estado_acceso_usuarios')
+  if (error) {
+    const isMissingRpc =
+      error.code === '42883' ||
+      error.code === 'PGRST202' ||
+      String(error.message || '').toLowerCase().includes('obtener_estado_acceso_usuarios')
+    if (isMissingRpc) return []
+    throw error
+  }
+  return data || []
+}
+
+export function useUsuariosAccesoEstadoQuery(options = {}) {
+  return useQuery({
+    queryKey: ['usuarios_estado_acceso'],
+    queryFn: fetchUsuariosAccesoEstado,
+    retry: false,
+    ...options,
+  })
+}
+
 export async function fetchHistorialCambios({
   operation = 'ALL',
   limit = 50,
@@ -249,7 +272,12 @@ export async function fetchHistorialCambios({
   }
 
   if (usuarioEmail === '__SISTEMA__') {
-    query = query.is('usuario_email', null)
+    const sysFilters = [
+      'usuario_email.is.null',
+      'usuario_email.eq.',
+      ...SYSTEM_EMAIL_MARKERS_LIST.map(marker => `usuario_email.ilike.${marker}`),
+    ].join(',')
+    query = query.or(sysFilters)
   } else if (usuarioEmail && usuarioEmail !== 'ALL') {
     query = query.ilike('usuario_email', usuarioEmail)
   }

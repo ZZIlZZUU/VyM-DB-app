@@ -44,7 +44,7 @@ function ShortcutRow({ keys, separator = '+', label, onClick }) {
   )
 }
 
-export function AyudaAtajosModal({ isOpen, onClose, onNavigate }) {
+export function AyudaAtajosModal({ isOpen, onClose, onNavigate, rol = 'admin' }) {
   const [keybinds, setKeybinds] = useState(() => loadKeybinds())
 
   useEffect(() => {
@@ -71,7 +71,9 @@ export function AyudaAtajosModal({ isOpen, onClose, onNavigate }) {
     { keyId: 'nav_registros', label: 'Historial de Asignaciones', view: 'registros' },
     { keyId: 'nav_estadisticas', label: 'Estadísticas y Balance', view: 'estadisticas' },
     { keyId: 'nav_calendario', label: 'Calendario de Eventos', view: 'calendario' },
-    { keyId: 'nav_configuracion', label: 'Configuración', view: 'configuracion' },
+    ...(rol === 'admin'
+      ? [{ keyId: 'nav_configuracion', label: 'Configuración', view: 'configuracion' }]
+      : []),
     { keyId: 'nav_exportar', label: 'Exportar Respaldos', view: 'exportar' },
     { keyId: 'nav_historial', label: 'Historial de Cambios', view: 'historial' },
   ]

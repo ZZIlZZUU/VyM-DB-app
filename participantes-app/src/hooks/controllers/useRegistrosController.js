@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../../lib/supabase'
 import { MESES, formatFechaLegible } from '../../lib/fechas'
+import { normalizarTipo } from '../../lib/asignacionesSugeridas'
 import { usePersonasQuery, useParticipacionesQuery } from '../../core/queries/useAppQueries'
 import { invalidateAppQueries, QUERY_KEYS } from '../../core/queryClient'
 import { useToast } from '../useToast'
@@ -13,7 +14,7 @@ export function getMes(fecha) {
   return MESES[mi] || ''
 }
 
-const FORM_EMPTY = { clave: '', fecha: '', tipo: '', observaciones: '' }
+const FORM_EMPTY = { clave: '', nombre: '', lista: '', fecha: '', tipo: '', observaciones: '' }
 
 export function useRegistrosController({ initialOpenCreate = false, onSheetClosed } = {}) {
   const { toast, success, error: toastError } = useToast()
@@ -39,7 +40,12 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
   )
 
   const participaciones = useMemo(
-    () => [...rawParticipaciones].sort((a, b) => (b.id || 0) - (a.id || 0)),
+    () =>
+      [...rawParticipaciones].sort(
+        (a, b) =>
+          (b.fecha || '').localeCompare(a.fecha || '') ||
+          (b.id || 0) - (a.id || 0)
+      ),
     [rawParticipaciones]
   )
 
@@ -52,6 +58,7 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
   const [saving, setSaving] = useState(false)
 
   const [search, setSearchState] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [filterMes, setFilterMesState] = useState('')
   const [filterLista, setFilterListaState] = useState('')
   const [page, setPage] = useState(1)
@@ -84,6 +91,11 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
     window.addEventListener('preferences-updated', handlePrefsSync)
     return () => window.removeEventListener('preferences-updated', handlePrefsSync)
   }, [])
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 200)
+    return () => clearTimeout(timer)
+  }, [search])
 
   useEffect(() => {
     if (!initialOpenCreate) return
@@ -125,8 +137,11 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
   }, [])
 
   const personaSeleccionada = useMemo(
-    () => personas.find(p => p.clave === form.clave) || null,
-    [personas, form.clave]
+    () =>
+      personas.find(p => p.clave === form.clave) ||
+      allPersonas.find(p => p.clave === form.clave) ||
+      null,
+    [personas, allPersonas, form.clave]
   )
   const tiposPermitidos = useMemo(
     () => getTiposPermitidos(personaSeleccionada),
@@ -135,15 +150,17 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
 
   const handlePersonaChange = useCallback(
     clave => {
-      const p = personas.find(x => x.clave === clave)
+      const p = personas.find(x => x.clave === clave) || allPersonas.find(x => x.clave === clave)
       const tipos = getTiposPermitidos(p)
       setForm(f => ({
         ...f,
         clave,
+        nombre: p?.nombre || '',
+        lista: p?.lista || '',
         tipo: tipos.includes(f.tipo) ? f.tipo : '',
       }))
     },
-    [personas]
+    [personas, allPersonas]
   )
 
   const startCreate = useCallback(() => {
@@ -153,11 +170,14 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
   }, [])
 
   const startEdit = useCallback(registro => {
+    const tipoCanon = normalizarTipo(registro.tipo) || registro.tipo || ''
     setEditId(registro.id)
     setForm({
       clave: registro.clave || '',
+      nombre: registro.nombre || '',
+      lista: registro.lista || '',
       fecha: registro.fecha || '',
-      tipo: registro.tipo || '',
+      tipo: tipoCanon,
       observaciones: registro.observaciones || '',
     })
     setIsSheetOpen(true)
@@ -193,7 +213,7 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
     const payload = {
       clave: form.clave,
       nombre: p ? p.nombre : form.nombre || '',
-      lista: p ? p.lista : 'Mat',
+      lista: p ? p.lista : form.lista || 'Mat',
       fecha: form.fecha,
       mes,
       tipo: form.tipo,
@@ -219,6 +239,7 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
       setForm(FORM_EMPTY)
       setEditId(null)
       setIsSheetOpen(false)
+      onSheetClosed?.()
       invalidateAppQueries([QUERY_KEYS.participaciones])
     } catch (err) {
       console.error(err)
@@ -234,7 +255,7 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
       message: 'Esta acción no se puede deshacer.',
       danger: true,
     })
-    if (!ok) return
+    if (!ok) return false
     try {
       await supabase
         .from('programa_asignaciones')
@@ -246,9 +267,11 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
       success('Registro eliminado')
       if (editId === id) setEditId(null)
       invalidateAppQueries([QUERY_KEYS.participaciones, QUERY_KEYS.asignaciones])
+      return true
     } catch (err) {
       console.error(err)
       toastError('Error al eliminar: ' + err.message)
+      return false
     }
   }
 
@@ -292,7 +315,8 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
 
     const registrosSeleccionados = participaciones.filter(r => ids.includes(r.id))
     const validos = registrosSeleccionados.filter(r => {
-      const persona = personas.find(p => p.clave === r.clave)
+      const persona =
+        personas.find(p => p.clave === r.clave) || allPersonas.find(p => p.clave === r.clave)
       return getTiposPermitidos(persona).includes(bulkTipo)
     })
     const omitidos = ids.length - validos.length
@@ -329,7 +353,7 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
   }
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = (search.trim() ? debouncedSearch : '').trim().toLowerCase()
     return participaciones.filter(r => {
       if (
         q &&
@@ -345,7 +369,7 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
       if (filterLista && r.lista !== filterLista) return false
       return true
     })
-  }, [participaciones, search, filterMes, filterLista])
+  }, [participaciones, search, debouncedSearch, filterMes, filterLista])
 
   const totalRecords = filtered.length
   const totalPages = Math.max(1, Math.ceil(totalRecords / (pageSize || 1)))
@@ -366,6 +390,7 @@ export function useRegistrosController({ initialOpenCreate = false, onSheetClose
     toast,
     confirmProps,
     personas,
+    allPersonas,
     participaciones,
     loading,
     fetchError,

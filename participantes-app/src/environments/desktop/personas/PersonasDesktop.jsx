@@ -3,9 +3,12 @@ import {
   Users,
   Pencil,
   Power,
+  PowerOff,
+  Clock,
   ArrowUpDown,
   ChevronUp,
   ChevronDown,
+  RotateCcw,
 } from 'lucide-react'
 import { initials } from '../../../components/matriz/matrizUtils'
 import { SkeletonList } from '../../../components/Skeleton'
@@ -24,14 +27,21 @@ function SortHeader({
   align = 'left',
 }) {
   const isActive = currentField === field
+  const ariaSort = isActive
+    ? currentDir === 'asc'
+      ? 'ascending'
+      : 'descending'
+    : 'none'
 
   return (
     <th
-      onClick={() => onSort(field)}
-      className={`py-3 px-4 font-mono uppercase text-[10px] tracking-wider cursor-pointer hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50 transition-colors select-none group ${className}`}
+      aria-sort={ariaSort}
+      className={`py-2 px-3 font-mono uppercase text-[10px] tracking-wider hover:bg-surface-alt transition-colors select-none group ${className}`}
     >
-      <div
-        className={`flex items-center gap-1.5 ${
+      <button
+        type="button"
+        onClick={() => onSort(field)}
+        className={`w-full py-1 px-1 flex items-center gap-1.5 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
           align === 'right'
             ? 'justify-end'
             : align === 'center'
@@ -43,7 +53,7 @@ function SortHeader({
           className={`transition-colors ${
             isActive
               ? 'text-text1 font-bold'
-              : 'text-zinc-500 dark:text-zinc-400 group-hover:text-text2'
+              : 'text-text3 group-hover:text-text2'
           }`}
         >
           {label}
@@ -51,8 +61,8 @@ function SortHeader({
         <span
           className={`transition-colors shrink-0 ${
             isActive
-              ? 'text-emerald-600 dark:text-emerald-400'
-              : 'text-zinc-400/50 group-hover:text-zinc-400 dark:text-zinc-600 dark:group-hover:text-zinc-400'
+              ? 'text-accent'
+              : 'text-text3/50 group-hover:text-text2'
           }`}
         >
           {isActive ? (
@@ -65,7 +75,7 @@ function SortHeader({
             <ArrowUpDown className="w-3 h-3 opacity-60 group-hover:opacity-100" />
           )}
         </span>
-      </div>
+      </button>
     </th>
   )
 }
@@ -75,7 +85,8 @@ export default function PersonasDesktop({
   filtered,
   totalCount,
   searchVal,
-  setSearchVal,
+  hasActiveFilters,
+  onResetFilters,
   sortField,
   sortDirection,
   handleSort,
@@ -144,7 +155,7 @@ export default function PersonasDesktop({
                 align="center"
                 className="w-28 text-center"
               />
-              <th className="py-3 px-4 font-mono uppercase text-[10px] tracking-wider text-right w-24">
+              <th className="py-3 px-4 font-mono uppercase text-[10px] tracking-wider text-right w-28">
                 Acciones
               </th>
             </tr>
@@ -168,13 +179,14 @@ export default function PersonasDesktop({
                         : 'No hay participantes registrados con los filtros seleccionados.'
                     }
                     action={
-                      searchVal ? (
+                      hasActiveFilters ? (
                         <Button
                           variant="secondary"
                           size="xs"
-                          onClick={() => setSearchVal('')}
+                          icon={RotateCcw}
+                          onClick={onResetFilters}
                         >
-                          Limpiar búsqueda
+                          Limpiar filtros
                         </Button>
                       ) : null
                     }
@@ -216,10 +228,10 @@ export default function PersonasDesktop({
                           {initials(p.nombre)}
                         </div>
                         <div className="min-w-0 flex flex-col">
-                          <span className="font-medium text-text1 text-xs truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                          <span className="font-medium text-text1 text-xs truncate group-hover:text-accent transition-colors">
                             {p.nombre}
                           </span>
-                          <span className="text-[10px] text-text3 md:hidden">
+                          <span className="text-[10px] text-text3 lg:hidden">
                             {p.estatus} · {isMat ? 'Matriculados' : 'Anc/SM'} · {partAnioCount} part.
                           </span>
                         </div>
@@ -246,11 +258,11 @@ export default function PersonasDesktop({
                     {/* Participaciones en el año */}
                     <td className="py-3 px-4 text-center hidden lg:table-cell">
                       {partAnioCount > 0 ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-emerald-50 text-emerald-800 border border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/40">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-accent-muted-bg text-accent border border-accent-muted-border">
                           {partAnioCount} part.
                         </span>
                       ) : (
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-mono text-zinc-400 dark:text-zinc-600">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-mono text-text3">
                           0 part.
                         </span>
                       )}
@@ -277,7 +289,6 @@ export default function PersonasDesktop({
                         variant={p.activo ? 'success' : 'neutral'}
                         size="xs"
                         dot
-                        pulse={p.activo}
                       >
                         {p.activo ? 'Activo' : 'Inactivo'}
                       </Badge>
@@ -289,12 +300,24 @@ export default function PersonasDesktop({
                         className="inline-flex items-center gap-1"
                         onClick={e => e.stopPropagation()}
                       >
+                        <Tooltip content="Ver historial" side="left">
+                          <Button
+                            variant="ghost"
+                            size="iconXs"
+                            onClick={() => startEdit(p, 'historial')}
+                            aria-label={`Ver historial de ${p.nombre}`}
+                            className="text-text3 hover:text-text1"
+                          >
+                            <Clock className="w-3.5 h-3.5" />
+                          </Button>
+                        </Tooltip>
+
                         <Tooltip content="Editar detalles" side="left">
                           <Button
                             variant="ghost"
                             size="iconXs"
-                            onClick={() => startEdit(p)}
-                            aria-label="Editar participante"
+                            onClick={() => startEdit(p, 'perfil')}
+                            aria-label={`Editar ${p.nombre}`}
                             className="text-text3 hover:text-text1"
                           >
                             <Pencil className="w-3.5 h-3.5" />
@@ -314,11 +337,15 @@ export default function PersonasDesktop({
                             aria-label={p.activo ? 'Deshabilitar' : 'Habilitar'}
                             className={
                               p.activo
-                                ? 'text-text3 hover:text-red-600 dark:hover:text-red-400'
-                                : 'text-text3 hover:text-emerald-600 dark:hover:text-emerald-400'
+                                ? 'text-text3 hover:text-amber'
+                                : 'text-text3 hover:text-accent'
                             }
                           >
-                            <Power className="w-3.5 h-3.5" />
+                            {p.activo ? (
+                              <PowerOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Power className="w-3.5 h-3.5" />
+                            )}
                           </Button>
                         </Tooltip>
                       </div>
@@ -337,7 +364,7 @@ export default function PersonasDesktop({
           <span>
             Mostrando {filtered.length} de {totalCount} participantes
           </span>
-          <span>VyM-DB Records</span>
+          <span>Catálogo de participantes</span>
         </div>
       )}
     </div>

@@ -9,7 +9,7 @@ import {
   Square,
 } from 'lucide-react'
 import { MESES, formatFechaLegible } from '../lib/fechas'
-import { TIPO_LABEL, PESO_MAP } from '../components/matriz/matrizUtils'
+import { TIPO_LABEL_CANONICOS, PESO_MAP } from '../components/matriz/matrizUtils'
 import { TipoChips } from '../components/matriz/MatrizModals'
 import { useRegistrosController } from '../hooks/controllers/useRegistrosController'
 import { useEnvironment } from '../hooks/useEnvironment'
@@ -32,6 +32,7 @@ export default function Registros(props = {}) {
     toast,
     confirmProps,
     personas,
+    allPersonas,
     participaciones,
     loading,
     fetchError,
@@ -77,7 +78,7 @@ export default function Registros(props = {}) {
 
   if (fetchError) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 px-4 bg-surface border border-zinc-200 dark:border-zinc-800 rounded-xl max-w-lg mx-auto text-center space-y-4">
+      <div className="flex flex-col items-center justify-center py-20 px-4 bg-surface border border-border rounded-xl max-w-lg mx-auto text-center space-y-4">
         <h3 className="text-base font-semibold text-text1">Error de carga</h3>
         <p className="text-xs text-text3 font-mono">{fetchError}</p>
         <Button variant="outline" size="sm" icon={RotateCcw} onClick={retryFetch}>
@@ -112,7 +113,7 @@ export default function Registros(props = {}) {
 
         <div className="flex items-center gap-2.5">
           <Button
-            variant={modoSeleccion ? 'accent' : 'secondary'}
+            variant={modoSeleccion ? 'outline' : 'secondary'}
             size="md"
             icon={modoSeleccion ? CheckSquare : Square}
             onClick={() => {
@@ -145,12 +146,14 @@ export default function Registros(props = {}) {
             placeholder="Buscar por participante o clave..."
             icon={Search}
             size="sm"
-            className="border-border bg-surface-alt/50 text-text1"
+            className="border-border bg-surface-alt/50 text-text1 pr-8"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
+              aria-label="Limpiar búsqueda"
+              title="Limpiar búsqueda"
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text3 hover:text-text1 p-0.5 rounded cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
@@ -217,8 +220,8 @@ export default function Registros(props = {}) {
 
       {/* BARRA FLOTANTE DE BULK ACTIONS */}
       {modoSeleccion && seleccionados.size > 0 && (
-        <div className="p-3 bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs animate-view-fade">
-          <span className="font-semibold text-emerald-900 dark:text-emerald-100">
+        <div className="p-3 bg-accent-bg border border-accent-muted-border rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs animate-view-fade">
+          <span className="font-semibold text-accent">
             {seleccionados.size} registro{seleccionados.size !== 1 ? 's' : ''} seleccionado
             {seleccionados.size !== 1 ? 's' : ''}
           </span>
@@ -231,7 +234,7 @@ export default function Registros(props = {}) {
                 size="sm"
               >
                 <option value="">— Cambiar tipo en lote —</option>
-                {Object.entries(TIPO_LABEL).map(([k, v]) => (
+                {Object.entries(TIPO_LABEL_CANONICOS).map(([k, v]) => (
                   <option key={k} value={k}>
                     {k} · {v}
                   </option>
@@ -266,6 +269,7 @@ export default function Registros(props = {}) {
           <RegistrosDesktop
             loading={loading}
             personas={personas}
+            allPersonas={allPersonas}
             filtered={filtered}
             paginated={paginated}
             search={search}
@@ -293,6 +297,7 @@ export default function Registros(props = {}) {
           <RegistrosMobile
             loading={loading}
             personas={personas}
+            allPersonas={allPersonas}
             filtered={filtered}
             paginated={paginated}
             search={search}
@@ -335,9 +340,9 @@ export default function Registros(props = {}) {
                 variant="dangerGhost"
                 size="sm"
                 icon={Trash2}
-                onClick={() => {
-                  handleDelete(editId)
-                  closeSheet()
+                onClick={async () => {
+                  const deleted = await handleDelete(editId)
+                  if (deleted) closeSheet()
                 }}
               >
                 Eliminar
@@ -353,10 +358,11 @@ export default function Registros(props = {}) {
                 Cancelar
               </Button>
               <Button
+                type="submit"
+                form="registro-sheet-form"
                 variant="accent"
                 size="sm"
                 loading={saving}
-                onClick={handleSave}
                 disabled={!form.clave || !form.fecha || !form.tipo}
               >
                 {editId ? 'Actualizar cambios' : 'Guardar registro'}
@@ -365,7 +371,14 @@ export default function Registros(props = {}) {
           </div>
         }
       >
-        <div className="space-y-4 py-1">
+        <form
+          id="registro-sheet-form"
+          onSubmit={e => {
+            e.preventDefault()
+            handleSave()
+          }}
+          className="space-y-4 py-1"
+        >
           <div>
             <label className="block text-xs font-medium text-text2 mb-1.5">
               Participante *
@@ -376,6 +389,13 @@ export default function Registros(props = {}) {
               size="md"
             >
               <option value="">— Seleccionar participante —</option>
+              {personaSeleccionada && !personaSeleccionada.activo && (
+                <optgroup label="Participante inactivo (histórico)">
+                  <option value={personaSeleccionada.clave}>
+                    {personaSeleccionada.clave} — {personaSeleccionada.nombre}
+                  </option>
+                </optgroup>
+              )}
               {['Mat', 'Anc/SM'].map(lista => (
                 <optgroup
                   key={lista}
@@ -394,7 +414,7 @@ export default function Registros(props = {}) {
           </div>
 
           {personaSeleccionada && (
-            <div className="p-3 rounded-xl bg-zinc-50/80 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between text-xs">
+            <div className="p-3 rounded-xl bg-surface-alt/60 border border-border flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
                 <Badge variant="neutral" size="xs">
                   {personaSeleccionada.lista}
@@ -402,6 +422,11 @@ export default function Registros(props = {}) {
                 <span className="font-medium text-text1">
                   {personaSeleccionada.estatus}
                 </span>
+                {!personaSeleccionada.activo && (
+                  <Badge variant="warning" size="xs">
+                    Inactivo
+                  </Badge>
+                )}
               </div>
               <span className="font-mono text-text3">
                 Sexo: {personaSeleccionada.sexo === 'F' ? 'Femenino' : 'Masculino'}
@@ -420,7 +445,7 @@ export default function Registros(props = {}) {
               size="md"
             />
             {form.fecha && (
-              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-1 inline-block">
+              <span className="text-[11px] text-accent font-medium mt-1 inline-block">
                 {formatFechaLegible(form.fecha)}
               </span>
             )}
@@ -437,7 +462,7 @@ export default function Registros(props = {}) {
                 onSelect={t => setForm(f => ({ ...f, tipo: t }))}
               />
             ) : (
-              <div className="p-3 text-center text-xs text-text3 rounded-lg bg-zinc-50 dark:bg-zinc-900/40 border border-zinc-200/60 dark:border-zinc-800/60">
+              <div className="p-3 text-center text-xs text-text3 rounded-lg bg-surface-alt/60 border border-border">
                 Selecciona un participante primero para ver los roles permitidos.
               </div>
             )}
@@ -452,38 +477,38 @@ export default function Registros(props = {}) {
               onChange={e => setForm(f => ({ ...f, observaciones: e.target.value }))}
               rows={2}
               placeholder="Ej: Cubrió turno, parte especial..."
-              className="w-full px-3 py-2 border border-zinc-200/80 dark:border-zinc-800 rounded-lg text-xs bg-white dark:bg-zinc-900/90 text-text1 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 outline-none focus:border-zinc-400 dark:focus:border-zinc-600 resize-none"
+              className="w-full px-3 py-2 border border-border2 rounded-lg text-sm sm:text-xs bg-surface text-text1 placeholder:text-text3 outline-none focus:border-accent resize-none"
             />
           </div>
 
           {form.clave && form.fecha && form.tipo && (
-            <div className="p-3.5 rounded-xl bg-zinc-50/80 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 space-y-1.5">
-              <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 uppercase tracking-wider block">
+            <div className="p-3.5 rounded-xl bg-surface-alt/60 border border-border space-y-1.5">
+              <span className="text-[10px] font-mono text-text3 uppercase tracking-wider block">
                 Resumen de la asignación
               </span>
-              <div className="grid grid-cols-4 gap-2 text-center text-xs">
-                <div className="p-2 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200/60 dark:border-zinc-800/80">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+                <div className="p-2 rounded-lg bg-surface border border-border">
                   <span className="text-[10px] text-text3 block font-mono">CLAVE</span>
                   <strong className="font-mono text-text1">{form.clave}</strong>
                 </div>
-                <div className="p-2 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200/60 dark:border-zinc-800/80">
+                <div className="p-2 rounded-lg bg-surface border border-border">
                   <span className="text-[10px] text-text3 block font-mono">FECHA</span>
                   <strong className="font-mono text-text1">{form.fecha}</strong>
                 </div>
-                <div className="p-2 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200/60 dark:border-zinc-800/80">
+                <div className="p-2 rounded-lg bg-surface border border-border">
                   <span className="text-[10px] text-text3 block font-mono">TIPO</span>
                   <strong className="font-mono text-text1">{form.tipo}</strong>
                 </div>
-                <div className="p-2 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200/60 dark:border-zinc-800/80">
+                <div className="p-2 rounded-lg bg-surface border border-border">
                   <span className="text-[10px] text-text3 block font-mono">PESO</span>
-                  <strong className="font-mono text-emerald-600 dark:text-emerald-400">
+                  <strong className="font-mono text-accent">
                     {PESO_MAP[form.tipo] ?? 1}
                   </strong>
                 </div>
               </div>
             </div>
           )}
-        </div>
+        </form>
       </Sheet>
 
       <Toast toast={toast} />

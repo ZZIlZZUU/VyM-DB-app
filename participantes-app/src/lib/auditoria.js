@@ -24,7 +24,8 @@ export function buildUsuariosByEmailMap(usuarios = []) {
   return map
 }
 
-const SYSTEM_EMAIL_MARKERS = new Set(['sistema', 'system', 'anon', 'postgres', 'service_role'])
+export const SYSTEM_EMAIL_MARKERS_LIST = ['sistema', 'system', 'anon', 'postgres', 'service_role']
+const SYSTEM_EMAIL_MARKERS = new Set(SYSTEM_EMAIL_MARKERS_LIST)
 
 export function isLogSistema(log) {
   const raw = String(log?.usuario_email || '').trim().toLowerCase()

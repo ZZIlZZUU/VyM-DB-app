@@ -1,4 +1,24 @@
+import { isValidElement } from 'react'
 import { Inbox } from 'lucide-react'
+import { Button } from './Button'
+
+function renderActionNode(actionProp, defaultVariant = 'outline') {
+  if (!actionProp) return null
+  if (isValidElement(actionProp)) return actionProp
+  if (typeof actionProp === 'object' && actionProp.label) {
+    return (
+      <Button
+        variant={actionProp.variant || defaultVariant}
+        size={actionProp.size || 'sm'}
+        icon={actionProp.icon}
+        onClick={actionProp.onClick}
+      >
+        {actionProp.label}
+      </Button>
+    )
+  }
+  return actionProp
+}
 
 /**
  * Componente unificado de Estado Vacío (Empty State) para tablas, listas y paneles.
@@ -13,6 +33,9 @@ export function EmptyState({
   className = '',
   compact = false,
 }) {
+  const renderedAction = renderActionNode(action, 'outline')
+  const renderedSecondary = renderActionNode(secondaryAction, 'ghost')
+
   return (
     <div
       className={`flex flex-col items-center justify-center text-center mx-auto select-none ${
@@ -20,7 +43,7 @@ export function EmptyState({
       } ${className}`}
     >
       <div
-        className={`rounded-2xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/60 flex items-center justify-center text-text3 transition-transform duration-200 ${
+        className={`rounded-2xl bg-surface-alt border border-border flex items-center justify-center text-text3 transition-transform duration-200 ${
           compact ? 'w-10 h-10 mb-2.5' : 'w-13 h-13 mb-3.5 shadow-2xs'
         }`}
       >
@@ -37,10 +60,10 @@ export function EmptyState({
         </p>
       )}
 
-      {(action || secondaryAction) && (
+      {(renderedAction || renderedSecondary) && (
         <div className={`flex items-center gap-2 flex-wrap justify-center ${compact ? 'mt-3' : 'mt-4'}`}>
-          {action}
-          {secondaryAction}
+          {renderedAction}
+          {renderedSecondary}
         </div>
       )}
     </div>

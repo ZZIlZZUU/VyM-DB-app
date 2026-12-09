@@ -1122,7 +1122,7 @@ const MemoizedWidgetBody = memo(function WidgetBody({
                     type="button"
                     disabled={isEditing}
                     onClick={() =>
-                      onNavigate?.('personas', { personaClave: p.clave, tab: 'historial' })
+                      onNavigate?.('personas', { personaClave: p.clave, personaTab: 'historial' })
                     }
                     className="group w-full p-2.5 rounded-xl bg-surface-alt/55 hover:bg-surface-alt border border-border hover:border-border2 flex items-center gap-2.5 min-w-0 text-left transition-colors cursor-pointer disabled:cursor-grab"
                   >

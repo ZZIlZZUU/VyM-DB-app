@@ -8,9 +8,6 @@ import {
   Check,
   AlertTriangle,
   Copy,
-  Calendar,
-  Layers,
-  Sparkles,
   RotateCcw,
   X,
   FileText,
@@ -19,12 +16,19 @@ import {
   Cloud,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import {
+  fetchPersonasList,
+  fetchParticipacionesList,
+} from '../core/queries/useAppQueries'
+import { invalidateAppQueries, QUERY_KEYS } from '../core/queryClient'
+import { MESES, formatFechaHora } from '../lib/fechas'
+import { normalizarTipo } from '../lib/asignacionesSugeridas'
+import { PESO_MAP } from '../components/matriz/matrizUtils'
 import { useToast } from '../hooks/useToast'
 import { useDragDrop } from '../hooks/useDragDrop'
 import { useConfirm } from '../hooks/useConfirm'
 import Toast from '../components/Toast'
 import ConfirmDialog from '../components/ConfirmDialog'
-import { formatFechaHora } from '../lib/fechas'
 import {
   guardarBackupEnStorage,
   obtenerBackupsDisponibles,
@@ -38,42 +42,37 @@ import { Select } from '../components/ui/Select'
 import { Dialog } from '../components/ui/Dialog'
 import { EmptyState } from '../components/ui/EmptyState'
 
-const MESES = [
-  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
-]
-const PESO_MAP = {
-  T: 2, A: 1, X: 1, LB: 1, SMT_DSC: 1, P: 1, TB: 1, PE: 1, EBC: 1, LEBC: 1, VC: 1, NC: 1, ORACION_C: 0,
+function downloadBlob(content, filename, type) {
+  const blob = new Blob([content], { type })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 // CSV con BOM UTF-8 para compatibilidad con Excel en español
 function downloadCSV(content, filename) {
-  const BOM = '\uFEFF'
-  const blob = new Blob([BOM + content], { type: 'text/csv;charset=utf-8;' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = filename
-  a.click()
+  downloadBlob('\uFEFF' + content, filename, 'text/csv;charset=utf-8;')
 }
 
 function downloadJSON(content, filename) {
-  const blob = new Blob([content], { type: 'application/json;charset=utf-8;' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = filename
-  a.click()
+  downloadBlob(content, filename, 'application/json;charset=utf-8;')
 }
 
 function downloadSQL(content, filename) {
-  const blob = new Blob([content], { type: 'application/sql;charset=utf-8;' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = filename
-  a.click()
+  downloadBlob(content, filename, 'application/sql;charset=utf-8;')
 }
 
-function copyToClipboard(text, cb) {
-  navigator.clipboard.writeText(text).then(cb)
+async function copyToClipboard(text) {
+  if (!navigator?.clipboard?.writeText) return false
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    return false
+  }
 }
 
 function parseCSVLine(line) {
@@ -116,7 +115,7 @@ function HeadersWarning({ type, headers }) {
 
   if (missing.length === 0) {
     return (
-      <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/40 p-2.5 rounded-lg">
+      <div className="flex items-center gap-2 text-xs text-accent bg-accent-bg border border-accent-muted-border p-2.5 rounded-lg">
         <Check className="w-4 h-4 shrink-0" />
         <span>Columnas requeridas detectadas correctamente</span>
       </div>
@@ -124,12 +123,11 @@ function HeadersWarning({ type, headers }) {
   }
 
   return (
-    <div className="flex items-start gap-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200/80 dark:border-red-800/40 rounded-lg p-2.5">
+    <div className="flex items-start gap-2 text-xs text-danger bg-danger-bg border border-danger/25 rounded-lg p-2.5">
       <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
       <span>
         Faltan columnas requeridas:{' '}
-        <span className="font-mono font-bold">{missing.join(', ')}</span>. La
-        importación puede fallar o quedar incompleta.
+        <span className="font-mono font-bold">{missing.join(', ')}</span>. Corrige el archivo CSV antes de importar.
       </span>
     </div>
   )
@@ -147,26 +145,32 @@ export default function Exportar() {
   const [backups, setBackups] = useState([])
   const [filtroFormato, setFiltroFormato] = useState('todos')
   const [loadingBackups, setLoadingBackups] = useState(false)
-  const [actionBackupId, setActionBackupId] = useState(null)
+  const [errorBackups, setErrorBackups] = useState(null)
+  const [backupAction, setBackupAction] = useState(null)
 
   const cargarBackups = useCallback(async (formato = filtroFormato) => {
     setLoadingBackups(true)
+    setErrorBackups(null)
     try {
       const data = await obtenerBackupsDisponibles(formato)
       setBackups(data)
     } catch (err) {
       console.error('Error al cargar backups de Supabase Storage:', err)
+      setErrorBackups(err?.message || 'No se pudieron consultar las copias en la nube')
     } finally {
       setLoadingBackups(false)
     }
   }, [filtroFormato])
 
   useEffect(() => {
-    cargarBackups(filtroFormato)
+    const timer = setTimeout(() => {
+      cargarBackups(filtroFormato)
+    }, 0)
+    return () => clearTimeout(timer)
   }, [filtroFormato, cargarBackups])
 
   async function handleDescargarBackup(b) {
-    setActionBackupId(b.id)
+    setBackupAction({ id: b.id, type: 'download' })
     try {
       await descargarBackupStorage(b)
       success(`Copia "${b.filename}" descargada`)
@@ -174,7 +178,7 @@ export default function Exportar() {
       console.error('Error al descargar backup:', err)
       toastError('No se pudo descargar la copia de seguridad')
     } finally {
-      setActionBackupId(null)
+      setBackupAction(null)
     }
   }
 
@@ -186,7 +190,7 @@ export default function Exportar() {
     })
     if (!ok) return
 
-    setActionBackupId(b.id)
+    setBackupAction({ id: b.id, type: 'delete' })
     try {
       await eliminarBackupStorage(b)
       success(`Copia "${b.filename}" eliminada`)
@@ -195,16 +199,24 @@ export default function Exportar() {
       console.error('Error al eliminar backup:', err)
       toastError('No se pudo eliminar la copia de seguridad')
     } finally {
-      setActionBackupId(null)
+      setBackupAction(null)
     }
   }
 
+  const handleRejectFile = useCallback(() => {
+    toastError('Solo se admiten archivos con extensión .csv')
+  }, [toastError])
+
   const { isDragging: isDraggingPart, dropProps: dropPropsPart } = useDragDrop(
-    file => processFile(file, 'part')
+    file => processFile(file, 'part'),
+    '.csv',
+    handleRejectFile
   )
 
   const { isDragging: isDraggingPartic, dropProps: dropPropsPartic } = useDragDrop(
-    file => processFile(file, 'partic')
+    file => processFile(file, 'partic'),
+    '.csv',
+    handleRejectFile
   )
 
   function filtrarPorMeses(rows) {
@@ -218,19 +230,20 @@ export default function Exportar() {
   }
 
   async function fetchPersonas(lista = '') {
-    let q = supabase.from('personas').select('*').order('clave')
-    if (lista) q = q.eq('lista', lista)
-    const { data, error } = await q
-    if (error) throw error
-    return data || []
+    const all = await fetchPersonasList()
+    const byLista = lista ? all.filter(p => p.lista === lista) : all
+    return [...byLista].sort((a, b) =>
+      String(a.clave || '').localeCompare(String(b.clave || ''))
+    )
   }
 
-  async function fetchParticipaciones(lista = '') {
-    let q = supabase.from('participaciones').select('*').order('fecha')
-    if (lista) q = q.eq('lista', lista)
-    const { data, error } = await q
-    if (error) throw error
-    return filtrarPorMeses(data || [])
+  async function fetchParticipaciones({ lista = '', aplicarFiltroMes = true } = {}) {
+    const all = await fetchParticipacionesList()
+    const byLista = lista ? all.filter(r => r.lista === lista) : all
+    const sorted = [...byLista].sort((a, b) =>
+      String(a.fecha || '').localeCompare(String(b.fecha || ''))
+    )
+    return aplicarFiltroMes ? filtrarPorMeses(sorted) : sorted
   }
 
   async function exportPartCSV(lista = '') {
@@ -269,7 +282,7 @@ export default function Exportar() {
   async function exportParticCSV(lista = '') {
     setLoading('partic-' + (lista || 'all'))
     try {
-      const rows = await fetchParticipaciones(lista)
+      const rows = await fetchParticipaciones({ lista, aplicarFiltroMes: true })
       const header = 'id,clave,nombre,lista,fecha,mes,tipo,peso,observaciones'
       const body = rows
         .map(
@@ -304,7 +317,7 @@ export default function Exportar() {
     try {
       const [personas, participaciones] = await Promise.all([
         fetchPersonas(),
-        fetchParticipaciones(),
+        fetchParticipaciones({ aplicarFiltroMes: false }),
       ])
 
       const sqlPersonas = personas
@@ -324,13 +337,16 @@ export default function Exportar() {
       const fullSql = `-- VyM DB App - Respaldo SQL\n-- Generado: ${new Date().toISOString()}\n\n-- 1. Catálogo de Personas\n${sqlPersonas}\n\n-- 2. Historial de Participaciones\n${sqlParticipaciones}\n`
 
       downloadSQL(fullSql, 'respaldo.sql')
-      copyToClipboard(fullSql, () => {
-        setLoading('')
-        success('Respaldo SQL descargado y copiado al portapapeles')
-      })
+      const copiedOk = await copyToClipboard(fullSql)
+      success(
+        copiedOk
+          ? 'Respaldo SQL descargado y copiado al portapapeles'
+          : 'Respaldo SQL descargado'
+      )
     } catch (err) {
       console.error(err)
       toastError('Error al generar SQL: ' + (err?.message || 'Error de red'))
+    } finally {
       setLoading('')
     }
   }
@@ -340,13 +356,11 @@ export default function Exportar() {
     try {
       const [personas, participaciones] = await Promise.all([
         fetchPersonas(),
-        fetchParticipaciones(),
+        fetchParticipaciones({ aplicarFiltroMes: false }),
       ])
       const json = JSON.stringify({ personas, participaciones }, null, 2)
       downloadJSON(json, 'respaldo.json')
-      copyToClipboard(json, () => {
-        success('Respaldo JSON descargado y copiado al portapapeles')
-      })
+      success('Respaldo JSON descargado')
 
       // Respaldo en la nube en segundo plano (no bloquea al usuario)
       guardarBackupEnStorage({ contenido: json, formato: 'json' })
@@ -380,6 +394,8 @@ export default function Exportar() {
 
       const rawHeaders = parseCSVLine(lines[0])
       const headers = rawHeaders.map(h => h.trim().toLowerCase())
+      const required = type === 'part' ? HEADERS_PART : HEADERS_PARTIC
+      const missingHeaders = required.filter(h => !headers.includes(h.toLowerCase()))
       const rows = lines.slice(1, 6).map(line => {
         const vals = parseCSVLine(line)
         const obj = {}
@@ -389,7 +405,14 @@ export default function Exportar() {
         return obj
       })
 
-      setPreview({ type, headers, rows, file })
+      setPreview({
+        type,
+        headers,
+        rows,
+        totalRows: lines.length - 1,
+        missingHeaders,
+        file,
+      })
     } catch (err) {
       console.error('Error al procesar archivo:', err)
       toastError('Error al leer el archivo CSV')
@@ -404,12 +427,14 @@ export default function Exportar() {
   }
 
   async function confirmImport() {
-    if (!preview) return
+    if (!preview || preview.missingHeaders?.length > 0) return
     const { type, file } = preview
-    setPreview(null)
-
-    if (type === 'part') await importPartCSV(file)
-    if (type === 'partic') await importParticCSV(file)
+    try {
+      if (type === 'part') await importPartCSV(file)
+      if (type === 'partic') await importParticCSV(file)
+    } finally {
+      setPreview(null)
+    }
   }
 
   async function importPartCSV(file) {
@@ -452,19 +477,29 @@ export default function Exportar() {
       for (const row of rows) {
         const activoStr = String(row.activo || '').toLowerCase().trim()
         const isActivo = !['false', '0', 'f', 'no'].includes(activoStr)
+        const sexoRaw = row.sexo ? row.sexo.trim().toUpperCase().slice(0, 1) : ''
+        const sexo = sexoRaw === 'F' || sexoRaw === 'M' ? sexoRaw : 'M'
+        const listaRaw = row.lista ? row.lista.trim() : ''
+        const lista = listaRaw === 'Anc/SM' || listaRaw === 'Mat' ? listaRaw : 'Mat'
+        const estatus = row.estatus ? row.estatus.trim() : 'Matriculado'
+
         const { error } = await supabase.from('personas').upsert(
           {
             clave: row.clave.trim(),
-            lista: row.lista ? row.lista.trim() : 'Mat',
+            lista,
             nombre: row.nombre.trim(),
-            sexo: row.sexo ? row.sexo.trim().toUpperCase().slice(0, 1) : 'H',
-            estatus: row.estatus ? row.estatus.trim() : 'Publicador',
+            sexo,
+            estatus,
             activo: isActivo,
           },
           { onConflict: 'clave' }
         )
         if (!error) inserted++
         else errorsCount++
+      }
+
+      if (inserted > 0) {
+        invalidateAppQueries([QUERY_KEYS.personas])
       }
 
       if (errorsCount > 0) {
@@ -518,14 +553,16 @@ export default function Exportar() {
       let inserted = 0
       let errorsCount = 0
       for (const row of rows) {
+        const rawTipo = row.tipo.trim()
+        const tipoNorm = normalizarTipo(rawTipo) || rawTipo
         const parsedPeso = parseInt(row.peso, 10)
         const peso = !isNaN(parsedPeso)
           ? parsedPeso
-          : (PESO_MAP[row.tipo] !== undefined ? PESO_MAP[row.tipo] : 1)
+          : (PESO_MAP[tipoNorm] !== undefined ? PESO_MAP[tipoNorm] : (PESO_MAP[rawTipo] ?? 1))
 
         let mesVal = row.mes
         if (!mesVal && row.fecha) {
-          const f = new Date(row.fecha + 'T00:00:00')
+          const f = new Date(row.fecha + 'T12:00:00')
           if (!isNaN(f.getTime())) {
             mesVal = MESES[f.getMonth()]
           }
@@ -537,12 +574,16 @@ export default function Exportar() {
           lista: row.lista ? row.lista.trim() : 'Mat',
           fecha: row.fecha,
           mes: mesVal || null,
-          tipo: row.tipo.trim(),
+          tipo: tipoNorm,
           peso: peso,
           observaciones: row.observaciones ? row.observaciones.trim() : null,
         })
         if (!error) inserted++
         else errorsCount++
+      }
+
+      if (inserted > 0) {
+        invalidateAppQueries([QUERY_KEYS.participaciones])
       }
 
       if (errorsCount > 0) {
@@ -564,8 +605,8 @@ export default function Exportar() {
     <div className="space-y-5">
       {/* ── HEADER ── */}
       <div>
-        <div className="flex items-center gap-2.5">
-          <h1 className="font-display text-2xl font-medium tracking-tight text-text1">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <h1 className="font-display text-xl sm:text-2xl font-medium tracking-tight text-text1">
             Exportar e Importar
           </h1>
           <Badge variant="neutral" size="sm">
@@ -614,7 +655,7 @@ export default function Exportar() {
                 </Button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                 <Button
                   variant="outline"
                   size="sm"
@@ -667,11 +708,12 @@ export default function Exportar() {
                 <span className="font-medium text-text2 block text-xs">
                   Filtrar rango de meses (opcional):
                 </span>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <Select
                     value={mesInicio}
                     onChange={e => setMesInicio(e.target.value)}
                     size="sm"
+                    aria-label="Mes inicial"
                   >
                     <option value="">Mes inicial (todos)</option>
                     {MESES.map(m => (
@@ -684,6 +726,7 @@ export default function Exportar() {
                     value={mesFin}
                     onChange={e => setMesFin(e.target.value)}
                     size="sm"
+                    aria-label="Mes final"
                   >
                     <option value="">Mes final (todos)</option>
                     {MESES.map(m => (
@@ -713,7 +756,7 @@ export default function Exportar() {
                 </Button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                 <Button
                   variant="outline"
                   size="sm"
@@ -765,7 +808,7 @@ export default function Exportar() {
                   loading={isLoading('sql')}
                   onClick={exportSQL}
                 >
-                  Copiar SQL
+                  Descargar y copiar SQL
                 </Button>
               </div>
 
@@ -810,7 +853,8 @@ export default function Exportar() {
               {/* Dropzone 1: Participantes */}
               <div
                 {...dropPropsPart}
-                className={`p-4 rounded-xl border border-dashed transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                onClick={() => document.getElementById('importPart')?.click()}
+                className={`p-4 rounded-xl border border-dashed transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer ${
                   isDraggingPart
                     ? 'border-accent bg-accent-muted-bg ring-2 ring-accent/20'
                     : 'border-border bg-surface-alt/50 hover:bg-surface-alt'
@@ -828,7 +872,7 @@ export default function Exportar() {
                   <p className="text-[11px] text-text3 mt-0.5">
                     {isDraggingPart
                       ? 'Suelta el archivo aquí para previsualizar'
-                      : 'Arrastra el archivo o haz clic en seleccionar'}
+                      : 'Arrastra el archivo o haz clic para seleccionar'}
                   </p>
                 </div>
                 <input
@@ -843,7 +887,10 @@ export default function Exportar() {
                   size="sm"
                   icon={Upload}
                   loading={isLoading('import-part')}
-                  onClick={() => document.getElementById('importPart').click()}
+                  onClick={e => {
+                    e.stopPropagation()
+                    document.getElementById('importPart')?.click()
+                  }}
                 >
                   Seleccionar
                 </Button>
@@ -852,7 +899,8 @@ export default function Exportar() {
               {/* Dropzone 2: Participaciones */}
               <div
                 {...dropPropsPartic}
-                className={`p-4 rounded-xl border border-dashed transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                onClick={() => document.getElementById('importPartic')?.click()}
+                className={`p-4 rounded-xl border border-dashed transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer ${
                   isDraggingPartic
                     ? 'border-accent bg-accent-muted-bg ring-2 ring-accent/20'
                     : 'border-border bg-surface-alt/50 hover:bg-surface-alt'
@@ -870,7 +918,7 @@ export default function Exportar() {
                   <p className="text-[11px] text-text3 mt-0.5">
                     {isDraggingPartic
                       ? 'Suelta el archivo aquí para previsualizar'
-                      : 'Arrastra el archivo o haz clic en seleccionar'}
+                      : 'Arrastra el archivo o haz clic para seleccionar'}
                   </p>
                 </div>
                 <input
@@ -885,7 +933,10 @@ export default function Exportar() {
                   size="sm"
                   icon={Upload}
                   loading={isLoading('import-partic')}
-                  onClick={() => document.getElementById('importPartic').click()}
+                  onClick={e => {
+                    e.stopPropagation()
+                    document.getElementById('importPartic')?.click()
+                  }}
                 >
                   Seleccionar
                 </Button>
@@ -923,7 +974,7 @@ CREATE TABLE participaciones (
   lista         VARCHAR(10),
   fecha         DATE         NOT NULL,
   mes           VARCHAR(20),
-  tipo          VARCHAR(5),
+  tipo          VARCHAR(15),
   peso          SMALLINT     DEFAULT 1,
   observaciones TEXT
 );`}
@@ -933,30 +984,26 @@ CREATE TABLE participaciones (
       </div>
 
       {/* ── SECCIÓN: BACKUPS EN LA NUBE (STORAGE) ── */}
-      <div className="p-5 rounded-xl bg-surface border border-zinc-200/80 dark:border-zinc-800/80 shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800/80 gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/40 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
-              <Cloud className="w-4 h-4" />
+      <div className="p-5 rounded-2xl bg-surface border border-border shadow-2xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-border/80 gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Cloud className="w-4 h-4 text-accent" />
+              <h3 className="font-display text-base font-medium text-text1">
+                Backups en la Nube
+              </h3>
+              <Badge variant="neutral" size="xs">
+                Supabase Storage
+              </Badge>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-text1">
-                  Backups en la Nube
-                </h3>
-                <Badge variant="neutral" size="xs">
-                  Supabase Storage
-                </Badge>
-              </div>
-              <p className="text-[11px] text-text3 mt-0.5">
-                Copias automáticas generadas al exportar. Se conservan hasta 10 copias por formato.
-              </p>
-            </div>
+            <p className="text-[11px] text-text3 mt-0.5">
+              Copias automáticas generadas al exportar. Se conservan hasta 10 copias por formato.
+            </p>
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-auto">
             {/* Tabs de Filtro */}
-            <div className="inline-flex p-1 bg-zinc-100 dark:bg-zinc-900 rounded-lg border border-zinc-200/80 dark:border-zinc-800/80 text-xs">
+            <div className="inline-flex p-0.5 bg-surface-alt rounded-lg border border-border text-xs">
               {[
                 { id: 'todos', label: 'Todos' },
                 { id: 'csv', label: 'CSV' },
@@ -967,10 +1014,10 @@ CREATE TABLE participaciones (
                   key={tab.id}
                   type="button"
                   onClick={() => setFiltroFormato(tab.id)}
-                  className={`px-2.5 py-1 font-medium rounded-md transition-all ${
+                  className={`px-2.5 py-1 font-medium rounded-md transition-all cursor-pointer border ${
                     filtroFormato === tab.id
-                      ? 'bg-surface text-text1 shadow-2xs font-semibold'
-                      : 'text-text3 hover:text-text2'
+                      ? 'bg-surface text-text1 border-border shadow-2xs font-semibold'
+                      : 'border-transparent text-text3 hover:text-text2'
                   }`}
                 >
                   {tab.label}
@@ -980,23 +1027,36 @@ CREATE TABLE participaciones (
 
             <Button
               variant="ghost"
-              size="xs"
+              size="iconXs"
               icon={RefreshCw}
               loading={loadingBackups}
               onClick={() => cargarBackups(filtroFormato)}
               title="Actualizar lista de backups"
+              aria-label="Actualizar lista de backups"
             />
           </div>
         </div>
 
-        {/* Contenido: Lista o Empty State */}
+        {/* Contenido: Error, Carga, Empty State o Lista */}
         {loadingBackups && backups.length === 0 ? (
           <div className="py-10 text-center text-xs text-text3 flex items-center justify-center gap-2">
             <RefreshCw className="w-4 h-4 animate-spin text-text3" />
             <span>Consultando copias en la nube...</span>
           </div>
+        ) : errorBackups ? (
+          <div className="border border-danger/25 bg-danger-bg rounded-2xl p-6 text-center space-y-3">
+            <p className="text-xs text-danger font-medium">{errorBackups}</p>
+            <Button
+              variant="outline"
+              size="xs"
+              icon={RotateCcw}
+              onClick={() => cargarBackups(filtroFormato)}
+            >
+              Reintentar
+            </Button>
+          </div>
         ) : backups.length === 0 ? (
-          <div className="border border-dashed border-zinc-200 dark:border-zinc-800 rounded-2xl py-6 px-4">
+          <div className="border border-dashed border-border rounded-2xl py-6 px-4">
             <EmptyState
               icon={Cloud}
               compact
@@ -1005,15 +1065,17 @@ CREATE TABLE participaciones (
             />
           </div>
         ) : (
-          <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 overflow-hidden bg-zinc-50/40 dark:bg-zinc-900/40">
+          <div className="divide-y divide-border/70 rounded-xl border border-border overflow-hidden bg-surface-alt/40">
             {backups.map(b => {
-              const isActioning = actionBackupId === b.id
+              const isRowBusy = backupAction?.id === b.id
+              const isDownloading = isRowBusy && backupAction?.type === 'download'
+              const isDeleting = isRowBusy && backupAction?.type === 'delete'
               const formatBadgeVariant =
                 b.formato === 'csv'
                   ? 'success'
                   : b.formato === 'json'
                   ? 'purple'
-                  : 'danger'
+                  : 'info'
 
               const FormatIcon =
                 b.formato === 'csv'
@@ -1025,10 +1087,10 @@ CREATE TABLE participaciones (
               return (
                 <div
                   key={b.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 hover:bg-zinc-100/50 dark:hover:bg-zinc-800/50 transition-colors"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 hover:bg-surface-alt/70 transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-surface border border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-lg bg-surface border border-border flex items-center justify-center shrink-0">
                       <FormatIcon className="w-4 h-4 text-text2" />
                     </div>
                     <div className="min-w-0">
@@ -1051,17 +1113,18 @@ CREATE TABLE participaciones (
                       variant="outline"
                       size="xs"
                       icon={Download}
-                      loading={isActioning}
+                      loading={isDownloading}
+                      disabled={isRowBusy}
                       onClick={() => handleDescargarBackup(b)}
                     >
                       Descargar
                     </Button>
                     <Button
-                      variant="ghost"
+                      variant="dangerGhost"
                       size="xs"
                       icon={Trash2}
-                      disabled={isActioning}
-                      className="text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                      loading={isDeleting}
+                      disabled={isRowBusy}
                       onClick={() => handleEliminarBackup(b)}
                     >
                       Eliminar
@@ -1077,15 +1140,16 @@ CREATE TABLE participaciones (
       {/* ── MODAL DIALOG: PREVISUALIZACIÓN DE IMPORTACIÓN ── */}
       <Dialog
         isOpen={!!preview}
-        onClose={() => setPreview(null)}
+        onClose={() => !loading && setPreview(null)}
         title={`Vista previa — ${preview?.type === 'part' ? 'participantes.csv' : 'participaciones.csv'}`}
-        description={`${preview?.rows?.length || 0} filas de muestra detectadas (${preview?.headers?.length || 0} columnas)`}
-        width="lg"
+        description={`Mostrando ${preview?.rows?.length || 0} de ${preview?.totalRows || 0} filas detectadas (${preview?.headers?.length || 0} columnas)`}
+        size="2xl"
         footer={
           <>
             <Button
               variant="outline"
               size="sm"
+              disabled={!!loading}
               onClick={() => setPreview(null)}
             >
               Cancelar
@@ -1094,6 +1158,7 @@ CREATE TABLE participaciones (
               variant="accent"
               size="sm"
               loading={!!loading}
+              disabled={preview?.missingHeaders?.length > 0 || !!loading}
               onClick={confirmImport}
             >
               Confirmar importación
@@ -1104,9 +1169,9 @@ CREATE TABLE participaciones (
         {preview && (
           <div className="space-y-4 py-1">
             {/* Tabla de Preview */}
-            <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+            <div className="overflow-x-auto rounded-xl border border-border">
               <table className="w-full text-left text-xs font-mono border-collapse">
-                <thead className="bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400">
+                <thead className="bg-surface-alt border-b border-border text-text2">
                   <tr>
                     {preview.headers.map(h => (
                       <th key={h} className="px-3 py-2 text-[10px] uppercase font-semibold">
@@ -1115,9 +1180,9 @@ CREATE TABLE participaciones (
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                <tbody className="divide-y divide-border/70">
                   {preview.rows.map((row, i) => (
-                    <tr key={i} className="hover:bg-zinc-50/50 dark:hover:bg-zinc-900/40">
+                    <tr key={i} className="hover:bg-surface-alt/50">
                       {preview.headers.map(h => (
                         <td key={h} className="px-3 py-1.5 text-text1 whitespace-nowrap truncate max-w-[160px]">
                           {row[h] || <span className="text-text3 italic">—</span>}

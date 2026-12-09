@@ -35,11 +35,16 @@ export default function Login() {
       const cleanEmail = session.user.email.trim().toLowerCase()
       const { data } = await supabase
         .from('usuarios_autorizados')
-        .select('activo')
+        .select('*')
         .ilike('email', cleanEmail)
         .single()
 
       if (ignore || !data?.activo) return
+
+      if (data.registro_completado === false) {
+        navigate('/completar-registro', { replace: true })
+        return
+      }
 
       const { data: aal } = await supabase.auth.mfa
         .getAuthenticatorAssuranceLevel()

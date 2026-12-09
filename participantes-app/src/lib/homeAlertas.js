@@ -139,11 +139,8 @@ export function buildHomeAlertas({
         ? `Reunión trasladada al ${formatFechaLegible(eventoProximo.fecha_efectiva, true)}${eventoProximo.hora_efectiva ? ` a las ${eventoProximo.hora_efectiva} hrs` : ''}.`
         : eventoProximo.descripcion ||
           `Excepción programada para ${formatFechaLegible(eventoProximo.fecha_original || eventoProximo.fecha_efectiva, true)}.`,
-      linkTexto: esAdmin ? 'Gestionar eventos →' : 'Ver calendario →',
-      onAction: () =>
-        esAdmin
-          ? onNavigate?.('configuracion', { tab: 'eventos' })
-          : onNavigate?.('calendario'),
+      linkTexto: esAdmin ? 'Gestionar en calendario →' : 'Ver calendario →',
+      onAction: () => onNavigate?.('calendario'),
     })
   }
 

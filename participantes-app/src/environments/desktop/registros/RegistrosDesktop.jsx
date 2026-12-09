@@ -7,7 +7,8 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { formatFechaLegible } from '../../../lib/fechas'
-import { BADGE_STYLES, initials } from '../../../components/matriz/matrizUtils'
+import { normalizarTipo } from '../../../lib/asignacionesSugeridas'
+import { BADGE_STYLES, TIPO_LABEL, initials } from '../../../components/matriz/matrizUtils'
 import { SkeletonList } from '../../../components/Skeleton'
 import { Button } from '../../../components/ui/Button'
 import { Select } from '../../../components/ui/Select'
@@ -16,6 +17,7 @@ import { EmptyState } from '../../../components/ui/EmptyState'
 export default function RegistrosDesktop({
   loading,
   personas,
+  allPersonas,
   filtered,
   paginated,
   search,
@@ -40,32 +42,40 @@ export default function RegistrosDesktop({
   endIndex,
 }) {
   const hasFilters = Boolean(search || filterMes || filterLista)
+  const allPageSelected =
+    paginated.length > 0 && paginated.every(r => seleccionados.has(r.id))
+  const somePageSelected =
+    paginated.some(r => seleccionados.has(r.id)) && !allPageSelected
 
   return (
     <div className="bg-surface border border-border rounded-2xl overflow-hidden shadow-2xs">
-      <div className="overflow-x-auto">
+      <div className="max-h-[calc(100vh-260px)] overflow-auto">
         <table className="w-full text-left text-xs border-collapse min-w-max">
-          <thead className="sticky top-0 z-10 bg-surface-alt/95 border-b border-border text-text2 select-none">
+          <thead className="sticky top-0 z-10 bg-surface-alt/95 backdrop-blur-xs border-b border-border text-text2 select-none">
             <tr>
               {modoSeleccion && (
                 <th className="py-3 px-3 w-10 text-center">
                   <input
                     type="checkbox"
-                    checked={filtered.length > 0 && seleccionados.size === filtered.length}
+                    checked={allPageSelected}
                     ref={el => {
                       if (el) {
-                        el.indeterminate =
-                          seleccionados.size > 0 && seleccionados.size < filtered.length
+                        el.indeterminate = somePageSelected
                       }
                     }}
                     onChange={e => {
-                      if (e.target.checked) {
-                        setSeleccionados(new Set(filtered.map(r => r.id)))
-                      } else {
-                        setSeleccionados(new Set())
-                      }
+                      setSeleccionados(prev => {
+                        const next = new Set(prev)
+                        paginated.forEach(r => {
+                          if (e.target.checked) next.add(r.id)
+                          else next.delete(r.id)
+                        })
+                        return next
+                      })
                     }}
-                    className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer rounded"
+                    title="Seleccionar página actual"
+                    aria-label="Seleccionar página actual"
+                    className="w-3.5 h-3.5 accent-accent cursor-pointer rounded"
                   />
                 </th>
               )}
@@ -130,9 +140,13 @@ export default function RegistrosDesktop({
               </tr>
             ) : (
               paginated.map(r => {
-                const persona = personas.find(p => p.clave === r.clave)
+                const persona =
+                  personas.find(p => p.clave === r.clave) ||
+                  allPersonas?.find(p => p.clave === r.clave)
                 const isFemenino = persona?.sexo === 'F'
                 const isSelected = seleccionados.has(r.id)
+                const tipoCanon = normalizarTipo(r.tipo) || r.tipo
+                const tipoLabel = TIPO_LABEL[tipoCanon] || TIPO_LABEL[r.tipo] || tipoCanon
 
                 return (
                   <tr
@@ -175,7 +189,7 @@ export default function RegistrosDesktop({
                               return next
                             })
                           }}
-                          className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer rounded"
+                          className="w-3.5 h-3.5 accent-accent cursor-pointer rounded"
                         />
                       </td>
                     )}
@@ -190,7 +204,9 @@ export default function RegistrosDesktop({
                       <span className="font-medium text-text1 block">
                         {formatFechaLegible(r.fecha)}
                       </span>
-                      <span className="text-[10px] text-text3 font-mono">{r.fecha} · {r.mes}</span>
+                      <span className="text-[10px] text-text3 font-mono">
+                        {r.mes || '—'}
+                      </span>
                     </td>
 
                     {/* Participante */}
@@ -199,15 +215,15 @@ export default function RegistrosDesktop({
                         <div
                           className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold shrink-0 border ${
                             isFemenino
-                              ? 'bg-purple-500/10 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/40'
-                              : 'bg-blue-500/10 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/40'
+                              ? 'bg-purple-500/10 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/40'
+                              : 'bg-blue-500/10 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/40'
                           }`}
                         >
-                          {initials(r.nombre)}
+                          {initials(persona?.nombre || r.nombre)}
                         </div>
                         <div className="min-w-0 flex flex-col">
                           <span className="font-medium text-text1 text-xs truncate">
-                            {r.nombre}
+                            {persona?.nombre || r.nombre || r.clave}
                           </span>
                           <span className="font-mono text-[10px] text-text3">
                             {r.clave} · {r.lista}
@@ -219,17 +235,20 @@ export default function RegistrosDesktop({
                     {/* Tipo */}
                     <td className="py-3 px-4 text-center">
                       <span
+                        title={tipoLabel}
                         className={`inline-flex items-center justify-center min-w-6 h-5 px-2 rounded text-xs font-semibold font-mono border ${
-                          BADGE_STYLES[r.tipo] || 'bg-zinc-100 text-zinc-700'
+                          BADGE_STYLES[tipoCanon] ||
+                          BADGE_STYLES[r.tipo] ||
+                          'bg-surface-alt text-text2 border-border'
                         }`}
                       >
-                        {r.tipo}
+                        {tipoCanon}
                       </span>
                     </td>
 
                     {/* Peso */}
                     <td className="py-3 px-4 text-center font-mono text-xs text-text3">
-                      {r.peso || 1}
+                      {r.peso ?? 1}
                     </td>
 
                     {/* Observaciones */}
@@ -249,8 +268,9 @@ export default function RegistrosDesktop({
                           onClick={() => startEdit(r)}
                           aria-label="Editar registro"
                           title="Editar registro"
+                          className="text-text3 hover:text-text1"
                         >
-                          <Edit2 className="w-3.5 h-3.5 text-text3" />
+                          <Edit2 className="w-3.5 h-3.5" />
                         </Button>
                         <Button
                           variant="dangerGhost"
@@ -259,7 +279,7 @@ export default function RegistrosDesktop({
                           aria-label="Eliminar registro"
                           title="Eliminar registro"
                         >
-                          <Trash2 className="w-3.5 h-3.5 text-text3 hover:text-red-500" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </Button>
                       </div>
                     </td>

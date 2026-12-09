@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react'
 
-export function useDragDrop(onFileDrop, accept = '.csv') {
+export function useDragDrop(onFileDrop, accept = '.csv', onReject) {
   const [isDragging, setIsDragging] = useState(false)
 
   const handleDragEnter = useCallback(e => {
@@ -31,9 +31,12 @@ export function useDragDrop(onFileDrop, accept = '.csv') {
     if (!file) return
     // Validar extensión
     const ext = '.' + file.name.split('.').pop().toLowerCase()
-    if (accept && !accept.split(',').map(s => s.trim().toLowerCase()).includes(ext)) return
+    if (accept && !accept.split(',').map(s => s.trim().toLowerCase()).includes(ext)) {
+      onReject?.(file)
+      return
+    }
     onFileDrop(file)
-  }, [onFileDrop, accept])
+  }, [onFileDrop, accept, onReject])
 
   return {
     isDragging,

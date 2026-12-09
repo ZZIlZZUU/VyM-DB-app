@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { formatFechaLegible, formatFechaConDia } from '../lib/fechas'
 import { TIPO_LABEL, TIPO_COLOR } from '../lib/conflictosRotacion'
+import { normalizarTipo } from '../lib/asignacionesSugeridas'
 import { usePersonasController } from '../hooks/controllers/usePersonasController'
 import { useEnvironment } from '../hooks/useEnvironment'
 import Toast from '../components/Toast'
@@ -76,10 +77,18 @@ export default function Personas(props) {
     toggleActivo,
   } = usePersonasController(props)
 
+  const hasActiveFilters = Boolean(searchVal || filterLista || filterActivo !== 'true')
+
+  const handleResetFilters = () => {
+    setSearchVal('')
+    setFilterLista('')
+    setFilterActivo('true')
+  }
+
   if (fetchError) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 px-4 bg-surface border border-zinc-200 dark:border-zinc-800 rounded-xl max-w-lg mx-auto text-center space-y-4">
-        <div className="w-12 h-12 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 flex items-center justify-center">
+      <div className="flex flex-col items-center justify-center py-20 px-4 bg-surface border border-border rounded-2xl max-w-lg mx-auto text-center space-y-4">
+        <div className="w-12 h-12 rounded-full bg-danger-bg text-danger flex items-center justify-center">
           <PowerOff className="w-6 h-6" />
         </div>
         <div>
@@ -120,12 +129,12 @@ export default function Personas(props) {
         <div className="flex items-center gap-3">
           <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface border border-border text-xs">
             <span className="flex items-center gap-1.5 text-text2">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-500" />
+              <span className="w-1.5 h-1.5 rounded-full bg-accent" />
               <strong className="text-text1">{activeCount}</strong> activos
             </span>
             <span className="text-border">|</span>
             <span className="flex items-center gap-1.5 text-text2">
-              <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 dark:bg-zinc-600" />
+              <span className="w-1.5 h-1.5 rounded-full bg-text3/50" />
               <strong className="text-text1">{inactiveCount}</strong> inactivos
             </span>
           </div>
@@ -151,12 +160,14 @@ export default function Personas(props) {
             placeholder="Buscar por nombre o clave (ej. M-010)..."
             icon={Search}
             size="sm"
-            className="border-border bg-surface-alt/50 text-text1 placeholder:text-text3 focus:border-accent-muted-border"
+            className="pr-8 border-border bg-surface-alt/50 text-text1 placeholder:text-text3 focus:border-accent-muted-border"
           />
           {searchVal && (
             <button
               type="button"
               onClick={() => setSearchVal('')}
+              aria-label="Limpiar búsqueda"
+              title="Limpiar búsqueda"
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text3 hover:text-text1 p-0.5 rounded cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
@@ -165,7 +176,7 @@ export default function Personas(props) {
         </div>
 
         {/* Filtros segmentados */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+        <div className="flex items-center flex-wrap gap-2">
           <div className="flex items-center p-0.5 rounded-lg bg-surface-alt border border-border text-xs shrink-0">
             {[
               { id: '', label: 'Todas las listas' },
@@ -218,7 +229,8 @@ export default function Personas(props) {
             filtered={filtered}
             totalCount={totalCount}
             searchVal={searchVal}
-            setSearchVal={setSearchVal}
+            hasActiveFilters={hasActiveFilters}
+            onResetFilters={handleResetFilters}
             sortField={sortField}
             sortDirection={sortDirection}
             handleSort={handleSort}
@@ -234,7 +246,8 @@ export default function Personas(props) {
             filtered={filtered}
             totalCount={totalCount}
             searchVal={searchVal}
-            setSearchVal={setSearchVal}
+            hasActiveFilters={hasActiveFilters}
+            onResetFilters={handleResetFilters}
             currentYear={currentYear}
             conteosAnio={conteosAnio}
             coolingPorClave={coolingPorClave}
@@ -311,7 +324,7 @@ export default function Personas(props) {
         }
       >
         {editClave && (
-          <div className="flex border-b border-zinc-200/80 dark:border-zinc-800 -mx-5 -mt-5 mb-5 px-5 bg-zinc-50/70 dark:bg-zinc-900/40">
+          <div className="flex border-b border-border -mx-5 -mt-4 sm:-mt-5 mb-5 px-5 bg-surface-alt/60">
             <button
               type="button"
               onClick={() => setActiveSheetTab('perfil')}
@@ -340,7 +353,7 @@ export default function Personas(props) {
               <Clock className="w-3.5 h-3.5" />
               <span>Historial</span>
               {historialFetchedFor === editClave && (
-                <span className="ml-1 px-1.5 py-0.2 rounded-full bg-zinc-200 dark:bg-zinc-700 text-[10px] font-mono text-text2">
+                <span className="ml-1 px-1.5 py-0.5 rounded-full bg-surface border border-border text-[10px] font-mono text-text2">
                   {historial.length}
                 </span>
               )}
@@ -351,9 +364,9 @@ export default function Personas(props) {
         {/* PESTAÑA PERFIL */}
         {activeSheetTab === 'perfil' && (
           <form onSubmit={handleSave} className="space-y-4">
-            <div className="p-3.5 rounded-xl bg-zinc-100/60 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between">
+            <div className="p-3.5 rounded-xl bg-surface-alt/60 border border-border flex items-center justify-between">
               <div className="flex flex-col">
-                <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+                <span className="text-[10px] font-mono text-text3 uppercase tracking-wider">
                   {editClave ? 'Clave asignada' : 'Clave generada automática'}
                 </span>
                 <span className="font-mono text-sm font-semibold text-text1 mt-0.5">
@@ -452,8 +465,8 @@ export default function Personas(props) {
               <>
                 {proximas.length > 0 && (
                   <div className="space-y-2.5">
-                    <div className="flex items-center gap-2 pb-1 border-b border-zinc-100 dark:border-zinc-800">
-                      <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <div className="flex items-center gap-2 pb-1 border-b border-border">
+                      <Calendar className="w-4 h-4 text-accent" />
                       <h3 className="text-xs font-mono font-semibold text-text1 uppercase tracking-wider">
                         Próximas Asignaciones ({proximas.length})
                       </h3>
@@ -464,15 +477,17 @@ export default function Personas(props) {
                         const parte = asig.programa_partes
                         const sem = parte?.programa_semanas
                         const tipo = parte?.tipo_asignacion || 'T'
+                        const tipoNorm = normalizarTipo(tipo) || tipo
                         const tipoColor =
                           TIPO_COLOR[tipo] ||
-                          'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200'
-                        const tipoLabel = TIPO_LABEL[tipo] || tipo
+                          TIPO_COLOR[tipoNorm] ||
+                          'bg-surface-alt text-text2 border-border'
+                        const tipoLabel = TIPO_LABEL[tipo] || TIPO_LABEL[tipoNorm] || tipo
 
                         return (
                           <div
                             key={asig.id}
-                            className="p-3 rounded-xl bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-800/40 flex flex-col gap-1.5 text-xs shadow-2xs"
+                            className="p-3 rounded-xl bg-accent-bg/60 border border-accent-muted-border flex flex-col gap-1.5 text-xs shadow-2xs"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-semibold text-text1">
@@ -487,17 +502,17 @@ export default function Personas(props) {
 
                             <div className="flex items-center gap-2 min-w-0">
                               <span className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold border shrink-0 ${tipoColor}`}>
-                                {tipo}
+                                {tipoNorm}
                               </span>
                               <span className="font-medium text-text1 truncate">
                                 {parte?.titulo || tipoLabel}
                               </span>
                               {asig.rol === 'ayudante' && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/40 font-mono shrink-0">
+                                <Badge variant="info" size="xs">
                                   Ayudante
-                                </span>
+                                </Badge>
                               )}
-                              {parte?.seccion === 'maestros' && (
+                              {parte?.seccion === 'SMT' && (
                                 <span className="text-[10px] text-text3 font-mono shrink-0 hidden sm:inline">
                                   · Escuela
                                 </span>
@@ -511,9 +526,9 @@ export default function Personas(props) {
                 )}
 
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between pb-1 border-b border-zinc-100 dark:border-zinc-800">
+                  <div className="flex items-center justify-between pb-1 border-b border-border">
                     <div className="flex items-center gap-2">
-                      <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                      <Clock className="w-4 h-4 text-blue" />
                       <h3 className="text-xs font-mono font-semibold text-text1 uppercase tracking-wider">
                         Historial de Participaciones
                       </h3>
@@ -524,32 +539,34 @@ export default function Personas(props) {
                   </div>
 
                   {historial.length === 0 ? (
-                    <div className="p-8 text-center rounded-xl bg-zinc-50/60 dark:bg-zinc-900/40 border border-zinc-200/60 dark:border-zinc-800/60 flex flex-col items-center justify-center space-y-2">
+                    <div className="p-8 text-center rounded-xl bg-surface-alt/50 border border-border flex flex-col items-center justify-center space-y-2">
                       <History className="w-7 h-7 text-text3/60" />
                       <p className="text-xs text-text3 font-medium">
                         Sin participaciones registradas aún
                       </p>
                     </div>
                   ) : (
-                    <div className="divide-y divide-zinc-100 dark:divide-zinc-800/60 border border-zinc-200/60 dark:border-zinc-800/60 rounded-xl overflow-hidden bg-surface">
+                    <div className="divide-y divide-border border border-border rounded-xl overflow-hidden bg-surface">
                       {historial.map(p => {
                         const tipo = p.tipo || 'T'
+                        const tipoNorm = normalizarTipo(tipo) || tipo
                         const tipoColor =
                           TIPO_COLOR[tipo] ||
-                          'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200'
-                        const tipoLabel = TIPO_LABEL[tipo] || tipo
+                          TIPO_COLOR[tipoNorm] ||
+                          'bg-surface-alt text-text2 border-border'
+                        const tipoLabel = TIPO_LABEL[tipo] || TIPO_LABEL[tipoNorm] || tipo
 
                         return (
                           <div
                             key={p.id}
-                            className="p-3 sm:px-4 flex items-center justify-between gap-3 hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50 transition-colors text-xs"
+                            className="p-3 sm:px-4 flex items-center justify-between gap-3 hover:bg-surface-alt/50 transition-colors text-xs"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <span className="font-mono text-xs text-text2 font-medium shrink-0">
                                 {formatFechaLegible(p.fecha)}
                               </span>
                               <span className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold border shrink-0 ${tipoColor}`}>
-                                {tipo}
+                                {tipoNorm}
                               </span>
                               <span className="text-xs text-text1 truncate">
                                 {tipoLabel}

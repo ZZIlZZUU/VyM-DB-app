@@ -86,6 +86,27 @@ describe('homeAlertas', () => {
       evtAlert.onAction()
       expect(called[0]).toEqual({ view: 'calendario', params: undefined })
     })
+
+    it('dirige también a calendario cuando el rol es admin', () => {
+      const called = []
+      const alertas = buildHomeAlertas({
+        mesActual: 'Noviembre',
+        anioActual: 2026,
+        semanasIncompletasMesActual: [],
+        personasSinActividad2Meses: [],
+        eventoProximo: { id: 10, titulo_evento: 'Visita SC', fecha_original: '2026-11-24' },
+        semanasProximoMes: [{ id: 's2' }],
+        proxMesInfo: { mes: 'Diciembre', anio: 2026 },
+        participaciones: [],
+        rol: 'admin',
+        onNavigate: (view, params) => called.push({ view, params }),
+      })
+
+      const evtAlert = alertas.find(a => a.id === 'evento_10')
+      expect(evtAlert.linkTexto).toBe('Gestionar en calendario →')
+      evtAlert.onAction()
+      expect(called[0]).toEqual({ view: 'calendario', params: undefined })
+    })
   })
 
   describe('persistencia de descartes y ordenamiento de espera', () => {

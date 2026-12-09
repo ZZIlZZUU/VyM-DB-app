@@ -2279,7 +2279,10 @@ export default function PerfilDrawer({
                     {
                       title: 'Navegación rápida',
                       items: KEYBIND_DEFINITIONS.filter(
-                        d => d.group === 'nav' && (d.navId !== 'usuarios' || rol === 'admin')
+                        d =>
+                          d.group === 'nav' &&
+                          ((d.navId !== 'usuarios' && d.navId !== 'configuracion') ||
+                            rol === 'admin')
                       ),
                     },
                   ].map(groupBlock => (

@@ -224,3 +224,126 @@ describe('generarS140 — buildDatosDesdeSupabase', () => {
     expect(res[0].tb_cond).toBe('Juan Pérez')
   })
 })
+
+describe('generadorS140Xml — Personalización de plantilla (colores, densidad e imágenes)', () => {
+  const pngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+
+  const semanaEnriquecida = {
+    fecha_inicio: '2026-11-02',
+    fecha_fin: '2026-11-08',
+    capitulo_biblico: 'JEREMÍAS 49, 50',
+    presidente: 'Juan Pérez González',
+    can_ap: '145',
+    oracion_ap: 'Juan Pérez González',
+    tb_titulo: 'La justicia divina',
+    tb_cond: 'Pedro López Méndez',
+    tb_ref: 'w24.03 pág. 12',
+    tb_desc: 'Párrafo completo 1.\nPárrafo completo 2.',
+    pe_cond: 'Carlos Ruiz Díaz',
+    pe_ref: 'Jer 49:10 (it-1 450)',
+    lb_est: 'Mario García Luna',
+    lb_ref: 'Jer 49:1-15 (th lección 10)',
+    smt: [
+      {
+        titulo: 'Empecemos conversaciones',
+        est: 'Ana Torres',
+        ayu: 'María Soto',
+        duracion_min: 3,
+        referencia: 'DE CASA EN CASA (lmd lección 2)',
+        descripcion: 'DE CASA EN CASA. Saludo breve.\nDejar pregunta pendiente.',
+      },
+    ],
+    can_vc: '100',
+    vc: [
+      {
+        titulo: 'Cómo aplicar los principios',
+        cond: 'Roberto Mora',
+        duracion_min: 15,
+        referencia: 'Análisis con el auditorio.',
+        descripcion: 'Análisis con el auditorio.\nVer video de la asamblea.',
+      },
+    ],
+    ebc_cond: 'Andrés Vega Cruz',
+    ebc_lect: 'Tomás Ríos Ramos',
+    ebc_ref: 'lff lección 45',
+    can_ci: '60',
+    oracion_ci: 'Felipe Castro Morales',
+    imagen: {
+      filename: 'sem1.png',
+      mimeType: 'image/png',
+      base64: pngBase64,
+      dataUrl: `data:image/png;base64,${pngBase64}`,
+      caption: 'Ilustración de prueba',
+      width: 600,
+      height: 300,
+    },
+  }
+
+  it('aplica los colores de la paleta clásica (#5C5D5F, #C18626, #942926) en cabeceras y viñetas', () => {
+    const xml = generarFilasSemanaXml(semanaEnriquecida, '19:00', {
+      paletaId: 'clasico',
+    })
+
+    expect(xml).toContain('w:fill="5C5D5F"')
+    expect(xml).toContain('w:fill="C18626"')
+    expect(xml).toContain('w:fill="942926"')
+    expect(xml).not.toContain('w:fill="3A7E89"')
+    expect(xml).not.toContain('w:fill="D58E00"')
+    expect(xml).not.toContain('w:fill="BE2D11"')
+  })
+
+  it('incluye referencias en densidad media y descripción completa con 1 sem/pág en densidad densa', () => {
+    const xmlMedia = generarFilasSemanaXml(semanaEnriquecida, '19:00', {
+      densidad: 'media',
+    })
+    expect(xmlMedia).toContain('w24.03 pág. 12')
+    expect(xmlMedia).toContain('DE CASA EN CASA (lmd lección 2)')
+    expect(xmlMedia).not.toContain('Párrafo completo 2.')
+
+    const docDenso = generarDocumentoXml(
+      [semanaEnriquecida, { ...semanaEnriquecida, fecha_inicio: '2026-11-09' }],
+      'Congregación El Recreo',
+      '19:00',
+      { densidad: 'densa' }
+    )
+    expect(docDenso).toContain('Párrafo completo 1.')
+    expect(docDenso).toContain('Párrafo completo 2.')
+    expect(docDenso).toContain('Dejar pregunta pendiente.')
+    const saltos = docDenso.match(/<w:pageBreakBefore\/>/g) || []
+    expect(saltos.length).toBe(1) // 2 semanas = 2 páginas = 1 salto
+  })
+
+  it('incrusta imágenes EPUB en word/media/, rels, Content_Types y <w:drawing> dentro del .docx nativo', () => {
+    const rutaPlantilla = path.resolve(__dirname, '../../public/S-140_plantilla.docx')
+    const buffer = fs.readFileSync(rutaPlantilla)
+
+    const zip = crearDocxNativo({
+      PizZip,
+      templateArrayBuffer: buffer,
+      congregacion: 'Congregación El Recreo',
+      semanas: [semanaEnriquecida],
+      config: '19:00',
+      plantilla: {
+        paletaId: 'clasico',
+        mostrarImagenesEpub: true,
+        estiloImagenEpub: 'banner',
+        densidad: 'media',
+        mostrarPieOficial: false,
+      },
+    })
+
+    const docXml = zip.file('word/document.xml').asText()
+    const relsXml = zip.file('word/_rels/document.xml.rels').asText()
+    const ctXml = zip.file('[Content_Types].xml').asText()
+    const mediaFile = zip.file('word/media/s140_week_1.png')
+
+    expect(mediaFile).toBeTruthy()
+    expect(ctXml).toContain('Extension="png"')
+    expect(relsXml).toContain('Target="media/s140_week_1.png"')
+    expect(docXml).toContain('<w:drawing>')
+    expect(docXml).toContain('Ilustración de prueba')
+    expect(docXml).toContain('w:fill="5C5D5F"')
+    expect(zip.file('word/footer1.xml').asText()).not.toContain('S-140')
+  })
+})

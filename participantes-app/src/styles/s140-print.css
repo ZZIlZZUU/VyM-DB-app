@@ -38,6 +38,16 @@
   border-top: 1px solid #18181b;
 }
 
+.s140-imagen-banner img,
+.s140-imagen-lateral img {
+  display: block;
+  object-fit: cover;
+}
+
+.s140-detalle-parte {
+  word-break: break-word;
+}
+
 /* ── ESTILOS EN PANTALLA (Screen Preview) ── */
 @media screen {
   .s140-contenedor-pantalla {

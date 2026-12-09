@@ -167,6 +167,8 @@ export function buildDatosDesdeSupabase(semanas, partes, asignaciones, personas,
         ayu:    ayu ? nombrePorClave(ayu.clave) : '',
         duracion_min: parte.duracion_min || null,
         hora_inicio: parte.hora_inicio || null,
+        referencia: parte.referencia || '',
+        descripcion: parte.descripcion || '',
       }
     }).slice(0, 4) // max 4 slots SMT en la plantilla
 
@@ -182,10 +184,12 @@ export function buildDatosDesdeSupabase(semanas, partes, asignaciones, personas,
         cond:   asig ? nombrePorClave(asig.clave) : '',
         duracion_min: parte.duracion_min || null,
         hora_inicio: parte.hora_inicio || null,
+        referencia: parte.referencia || '',
+        descripcion: parte.descripcion || '',
       }
     }).slice(0, 2) // max 2 slots VC en la plantilla
 
-    // Si la semana cancela la reunión de entre semana (Asamblea Regional, AC entre semana o Reunión Cancelada)
+    // Si la semana cancela la reunión de entre semana (Asamblea Regional, Asamblea de Circuito o Reunión Cancelada)
     const esAsamblea = impacto.cancelaEntreSemana && impacto.esAsamblea
     const esCancelada = impacto.cancelaEntreSemana && impacto.esCancelada
     const esDesplazada = impacto.esDesplazada
@@ -288,8 +292,14 @@ export function buildDatosDesdeSupabase(semanas, partes, asignaciones, personas,
       }
     }
 
+    const parteTB = partesSemana.find(p => p.tipo_asignacion === 'TB')
+    const partePE = partesSemana.find(p => p.tipo_asignacion === 'PE')
+    const parteLB = partesSemana.find(p => p.tipo_asignacion === 'LB')
+    const parteEBC = partesSemana.find(p => p.tipo_asignacion === 'EBC_CON')
+
     return {
       id:               s.id,
+      epub_filename:    s.epub_filename || null,
       fecha:            fechaFormateada,
       fecha_reunion:    fechaDiaReunion,
       capitulo_biblico: capituloFormateado,
@@ -298,17 +308,25 @@ export function buildDatosDesdeSupabase(semanas, partes, asignaciones, personas,
       presidente:       asigDe('P'),
       can_ap:           String(s.cancion_apertura || ''),
       oracion_ap:       asigDe('P'),              // mismo Presidente
-      tb_titulo:        partesSemana.find(p => p.tipo_asignacion === 'TB')?.titulo || '',
+      tb_titulo:        parteTB?.titulo || '',
       tb_cond:          asigDe('TB'),
+      tb_ref:           parteTB?.referencia || '',
+      tb_desc:          parteTB?.descripcion || '',
       pe_cond:          asigDe('PE'),
+      pe_ref:           partePE?.referencia || '',
+      pe_desc:          partePE?.descripcion || '',
       lb_est:           asigDe('LB'),
+      lb_ref:           parteLB?.referencia || '',
+      lb_desc:          parteLB?.descripcion || '',
       smt,
       can_vc:           String(s.cancion_vc || ''),
       vc,
       ebc_cond:         ebcCond,
       ebc_lect:         ebcLect,
       ebc_titulo:       ebcTitulo,
-      ebc_hora_inicio:  partesSemana.find(p => p.tipo_asignacion === 'EBC_CON')?.hora_inicio || null,
+      ebc_ref:          parteEBC?.referencia || '',
+      ebc_desc:         parteEBC?.descripcion || '',
+      ebc_hora_inicio:  parteEBC?.hora_inicio || null,
       can_ci:           String(s.cancion_cierre || ''),
       oracion_ci:       oracionCi,
       esDesplazada:     Boolean(esDesplazada),
@@ -326,6 +344,8 @@ export function buildDatosDesdeSupabase(semanas, partes, asignaciones, personas,
 
 import { supabase } from './supabase'
 import { parseConfigRows } from '../hooks/useConfiguracion'
+import { normalizarPlantillaS140 } from './s140PlantillaConfig.js'
+import { enriquecerSemanasConEpub } from './s140EpubEnricher.js'
 
 const REGEX_CAMPOS_SERIF =
   /\{\$s\d+_(fecha|presidente|oracion_ap|tb_cond|pe_cond|lb_est|smt[1-4]_est|smt[1-4]_ayu|vc[1-2]_cond|ebc_cond|ebc_lect|oracion_ci)\$\}/
@@ -425,7 +445,34 @@ export async function generarYDescargarS140({
   semanas,
   config = null,
   modo = 'auto', // 'auto' (nativo con fallback automático) | 'clasico' (plantilla docxtemplater)
+  plantilla = null,
 }) {
+  const tpl = normalizarPlantillaS140(plantilla || config?.s140Plantilla)
+  let semanasParaExportar = semanas
+
+  // Hidratar desde EPUB en Storage si la plantilla requiere imágenes o densidad Media/Densa
+  if (modo !== 'clasico' && (tpl.mostrarImagenesEpub || tpl.densidad !== 'baja')) {
+    const necesitaHidratar = (semanasParaExportar || []).some(
+      s =>
+        s &&
+        !s.esAsamblea &&
+        !s.esCancelada &&
+        ((tpl.mostrarImagenesEpub && !s.imagen?.dataUrl) ||
+          (tpl.densidad !== 'baja' && !s.tb_desc && !s.tb_ref))
+    )
+    if (necesitaHidratar) {
+      try {
+        const { semanasEnriquecidas } = await enriquecerSemanasConEpub({
+          semanas: semanasParaExportar,
+          supabaseClient: supabase,
+        })
+        semanasParaExportar = semanasEnriquecidas
+      } catch (enrichErr) {
+        console.warn('[generarS140] No se pudo enriquecer desde EPUB:', enrichErr)
+      }
+    }
+  }
+
   // 1. Cargar la plantilla (primero Supabase Storage, luego local)
   let arrayBuffer
   try {
@@ -457,8 +504,9 @@ export async function generarYDescargarS140({
         PizZip,
         templateArrayBuffer: arrayBuffer,
         congregacion,
-        semanas,
+        semanas: semanasParaExportar,
         config,
+        plantilla: tpl,
       })
     } catch (errNativo) {
       console.warn(
@@ -471,7 +519,11 @@ export async function generarYDescargarS140({
 
   // 3. Fallback a plantilla clásica si falló el modo nativo o si se solicitó explícitamente
   if (!zipFinal) {
-    zipFinal = await generarS140PlantillaClasica({ congregacion, semanas, arrayBuffer })
+    zipFinal = await generarS140PlantillaClasica({
+      congregacion,
+      semanas: semanasParaExportar,
+      arrayBuffer,
+    })
   }
 
   // 4. Generar blob y descargar

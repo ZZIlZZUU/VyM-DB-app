@@ -183,6 +183,79 @@ describe('parsearEPUB — Descompresión y lectura con PizZip', () => {
     expect(semanas[0].capitulo_biblico).toBe('PROVERBIOS 25')
     expect(semanas[0].partes.length).toBeGreaterThan(0)
   })
+
+  it('extrae imagen semanal, referencia (Media) y descripción completa (Densa) desde el EPUB', async () => {
+    const pngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+    const pngBytes = Uint8Array.from(Buffer.from(pngBase64, 'base64'))
+
+    const zip = new PizZip()
+    zip.file(
+      'OEBPS/content.opf',
+      `<?xml version="1.0" encoding="utf-8"?>
+      <package xmlns="http://www.idpf.org/2007/opf">
+        <metadata><title>Guía de actividades 2026</title></metadata>
+        <manifest><item id="sem1" href="text/semana1.xhtml" media-type="application/xhtml+xml"/></manifest>
+        <spine><itemref idref="sem1"/></spine>
+      </package>`
+    )
+    zip.file('OEBPS/images/sem1.png', pngBytes)
+    zip.file(
+      'OEBPS/text/semana1.xhtml',
+      `<!DOCTYPE html><html><body>
+        <h1>9-15 DE NOVIEMBRE</h1>
+        <h2>PROVERBIOS 26</h2>
+        <figure>
+          <img src="../images/sem1.png" alt="Joven predicando"/>
+          <figcaption>Ilustración sobre la sabiduría práctica.</figcaption>
+        </figure>
+        <h3>Canción 12 y oración</h3>
+        <h3 class="du-color--teal-700">1. Actuemos con prudencia (10 mins.)</h3>
+        <div class="pGroup">
+          <p>Analicemos cómo evitar discusiones innecesarias (w24.02 14 párr. 5).</p>
+          <p>Lea Proverbios 26:4 y comente su aplicación en la familia.</p>
+        </div>
+        <h3 class="du-color--teal-700">2. Busquemos perlas escondidas (10 mins.)</h3>
+        <div class="pGroup"><p>Pr 26:11. ¿Qué nos enseña este proverbio? (it-2 602).</p></div>
+        <h3 class="du-color--teal-700">3. Lectura de la Biblia (4 mins.)</h3>
+        <div class="pGroup"><p>Pr 26:1-16 (th lección 10).</p></div>
+        <h3 class="du-color--gold-700">4. Empiece conversaciones (3 mins.)</h3>
+        <div class="pGroup">
+          <p>DE CASA EN CASA. La persona está ocupada pero muestra interés.</p>
+          <p>Invítela a leer un texto bíblico en otra ocasión (lmd lección 3 punto 3).</p>
+        </div>
+        <h3>Canción 25</h3>
+        <h3 class="du-color--maroon-600">5. Necesidades de la congregación (15 mins.)</h3>
+        <div class="pGroup"><p>Repaso de la campaña de predicación.</p></div>
+        <h3 class="du-color--maroon-600">6. Estudio bíblico de la congregación (30 mins.)</h3>
+        <div class="pGroup"><p>lff lección 48 puntos 1-4.</p></div>
+        <h3>Canción 30 y oración</h3>
+      </body></html>`
+    )
+
+    const buffer = zip.generate({ type: 'uint8array' })
+    const semanas = await parsearEPUB(buffer)
+
+    expect(semanas).toHaveLength(1)
+    expect(semanas[0].imagen).toBeTruthy()
+    expect(semanas[0].imagen.mimeType).toBe('image/png')
+    expect(semanas[0].imagen.width).toBe(1)
+    expect(semanas[0].imagen.height).toBe(1)
+    expect(semanas[0].imagen.caption).toBe('Ilustración sobre la sabiduría práctica.')
+    expect(semanas[0].imagen.dataUrl).toContain('data:image/png;base64,')
+
+    const tb = semanas[0].partes.find(p => p.tipo === 'TB')
+    expect(tb.referencia).toContain('w24.02 14 párr. 5')
+    expect(tb.descripcion).toContain('Lea Proverbios 26:4')
+
+    const smt = semanas[0].partes.find(p => p.seccion === 'SMT')
+    expect(smt.referencia).toContain('DE CASA EN CASA')
+    expect(smt.referencia).toContain('lmd lección 3 punto 3')
+    expect(smt.descripcion).toContain('Invítela a leer un texto bíblico')
+
+    const ebc = semanas[0].partes.find(p => p.tipo === 'EBC_CON')
+    expect(ebc.referencia).toBe('lff lección 48 puntos 1-4.')
+  })
 })
 
 

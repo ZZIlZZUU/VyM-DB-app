@@ -165,4 +165,31 @@ describe('calcularEstadoSemana', () => {
     expect(est.esCompleta).toBe(true)
     expect(est.totalPartes).toBe(0)
   })
+
+  it('marca semanas con asamblea de circuito en fin de semana como completas y canceladas', () => {
+    const eventos = [
+      {
+        id: 'ev-ac-fin',
+        semana_id: 'sem-1',
+        tipo_evento: 'asamblea_circuito',
+        titulo_evento: 'Asamblea de Circuito',
+        fecha_original: '2026-11-21', // Sábado
+        fecha_efectiva: '2026-11-21',
+        afecta_reunion: 'fin_semana',
+      },
+    ]
+
+    const est = calcularEstadoSemana(
+      semanaBase,
+      partesBase,
+      [],
+      [],
+      eventos,
+      { diaReunionEntreSemana: 'Martes', diaReunionFinSemana: 'Sábado' }
+    )
+
+    expect(est.esCancelada).toBe(true)
+    expect(est.esCompleta).toBe(true)
+    expect(est.totalPartes).toBe(0)
+  })
 })

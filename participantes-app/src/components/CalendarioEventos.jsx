@@ -84,7 +84,7 @@ export const TIPOS_EVENTO_DEFAULT = [
     shortLabel: 'Asamblea de Circuito',
     color: 'purple',
     dotClass: 'bg-purple-500',
-    desc: '1 día de asamblea · Sin reunión ordinaria en esa fecha',
+    desc: '1 día de asamblea · Cancela la reunión entre semana y la de esa fecha',
   },
   {
     id: 'asamblea_regional',
@@ -92,7 +92,7 @@ export const TIPOS_EVENTO_DEFAULT = [
     shortLabel: 'Asamblea Regional',
     color: 'blue',
     dotClass: 'bg-sky-500',
-    desc: '3 días seguidos de asamblea · Cancela la reunión por la que pasa',
+    desc: '3 días seguidos de asamblea · Cancela la reunión entre semana y las de esos días',
   },
   {
     id: 'reunion_desplazada',
@@ -666,13 +666,18 @@ export function CalendarioEventos({
         ? `la reunión del ${diaFinStr}`
         : `la reunión del ${diaEntreStr}`
 
+    const etiquetaAsamblea =
+      afectaAutoActual === 'entre_semana'
+        ? `la reunión entre semana (${diaEntreStr})`
+        : `la reunión entre semana (${diaEntreStr}) y la del ${diaFinStr}`
+
     if (eventoForm.tipo_evento === 'asamblea_regional') {
-      return `3 días seguidos · Cancela automáticamente ${etiquetaReunion}`
+      return `3 días seguidos · Cancela automáticamente ${etiquetaAsamblea}`
     }
-    if (
-      eventoForm.tipo_evento === 'asamblea_circuito' ||
-      eventoForm.tipo_evento === 'reunion_cancelada'
-    ) {
+    if (eventoForm.tipo_evento === 'asamblea_circuito') {
+      return `Cancela automáticamente ${etiquetaAsamblea}`
+    }
+    if (eventoForm.tipo_evento === 'reunion_cancelada') {
       return `Cancela automáticamente ${etiquetaReunion}`
     }
     if (eventoForm.tipo_evento === 'reunion_desplazada') {
@@ -707,13 +712,17 @@ export function CalendarioEventos({
     const horaReunion =
       numDiaJS === numEntre ? horaEntreLabel : numDiaJS === numFin ? horaFinLabel : null
     const evts = getEventosParaDia(isoClean, dateObj)
+    const filaSemanaDia = filasSemanales.find(
+      r => isoClean >= r.mondayIso && isoClean <= r.sundayIso
+    )
     const reunionSuspendida =
       esDiaReunion &&
-      evts.some(({ evt }) =>
+      (evts.some(({ evt }) =>
         ['asamblea_regional', 'asamblea_circuito', 'reunion_cancelada'].includes(
           evt.tipo_evento
         )
-      )
+      ) ||
+        (numDiaJS === numEntre && Boolean(filaSemanaDia?.impacto?.cancelaEntreSemana)))
     return {
       iso: isoClean,
       fechaLegible: formatFechaLegible(isoClean, true),
@@ -1097,13 +1106,15 @@ export function CalendarioEventos({
                           const esFinCol = dIdx >= 5
                           const reunionSuspendida =
                             esDiaReunion &&
-                            evtsDia.some(({ evt }) =>
+                            (evtsDia.some(({ evt }) =>
                               [
                                 'asamblea_regional',
                                 'asamblea_circuito',
                                 'reunion_cancelada',
                               ].includes(evt.tipo_evento)
-                            )
+                            ) ||
+                              (numDiaJS === numEntre &&
+                                Boolean(row.impacto?.cancelaEntreSemana)))
 
                           const isDiaSelected = selectedDayIso === dia.iso
 

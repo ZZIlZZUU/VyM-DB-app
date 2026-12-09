@@ -123,6 +123,33 @@ describe('generarResumenTextoSemana', () => {
     expect(txt).not.toContain('Empiece conversaciones')
   })
 
+  it('muestra aviso de cancelación cuando hay Asamblea de Circuito en fin de semana', () => {
+    const eventos = [
+      {
+        id: 'ev-ac',
+        tipo_evento: 'asamblea_circuito',
+        titulo_evento: 'Asamblea de Circuito 2026',
+        fecha_original: '2026-11-28', // Sábado
+        fecha_efectiva: '2026-11-28',
+        afecta_reunion: 'fin_semana',
+        descripcion: 'Salón de Asambleas',
+      },
+    ]
+
+    const txt = generarResumenTextoSemana({
+      semana: SEMANA,
+      partes: PARTES,
+      asignaciones: ASIGNACIONES,
+      personas: PERSONAS,
+      eventos,
+      config: CONFIG_BASE,
+    })
+
+    expect(txt).toContain('*Asamblea de Circuito 2026*')
+    expect(txt).toContain('Salón de Asambleas')
+    expect(txt).not.toContain('Empiece conversaciones')
+  })
+
   it('incluye nota de desplazamiento cuando la reunión se mueve de fecha/hora', () => {
     const eventos = [
       {

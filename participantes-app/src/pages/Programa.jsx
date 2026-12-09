@@ -745,7 +745,7 @@ export default function Programa({ initialSemanaId = null, onClearInitialSemana 
           continue
         }
 
-        const partesPayload = s.partes.map((p, i) => ({
+        const partesPayloadConDetalle = s.partes.map((p, i) => ({
           semana_id: semData.id,
           seccion: p.seccion,
           numero_parte: Number.isInteger(p.numero_parte) ? p.numero_parte : i + 1,
@@ -755,12 +755,33 @@ export default function Programa({ initialSemanaId = null, onClearInitialSemana 
           requiere_ayudante: p.requiere_ayudante || false,
           hora_inicio: p.hora_inicio || null,
           hora_fin: p.hora_fin || null,
+          descripcion: p.descripcion || null,
+          referencia: p.referencia || null,
         }))
 
-        const { data: partesInsertadas, error: partesError } = await supabase
+        let { data: partesInsertadas, error: partesError } = await supabase
           .from('programa_partes')
-          .insert(partesPayload)
+          .insert(partesPayloadConDetalle)
           .select()
+
+        // Fallback seguro si la migración de descripcion/referencia aún no se ha ejecutado en BD remota
+        if (
+          partesError &&
+          (partesError.code === '42703' ||
+            partesError.code === 'PGRST204' ||
+            /descripcion|referencia/i.test(partesError.message || ''))
+        ) {
+          const partesPayloadBasico = partesPayloadConDetalle.map(
+            ({ descripcion: _d, referencia: _r, ...rest }) => rest
+          )
+          const retry = await supabase
+            .from('programa_partes')
+            .insert(partesPayloadBasico)
+            .select()
+          partesInsertadas = retry.data
+          partesError = retry.error
+        }
+
         if (partesError) {
           console.error('Error insertando partes del EPUB:', partesError)
           errores.push(`Partes de ${s.fecha_inicio}: ${partesError.message}`)

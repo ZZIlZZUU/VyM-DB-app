@@ -478,14 +478,22 @@ describe('eventos y excepciones de calendario', () => {
     expect(result).toEqual([])
   })
 
-  it('sugiere candidatos normalmente si la asamblea de circuito es en fin de semana', () => {
+  it('no sugiere candidatos si hay asamblea de circuito aunque sea en fin de semana', () => {
     const result = sugerirCandidatos('P', PERSONAS, SIN_HISTORIAL, 'Octubre', [], {
       semana: semanaAR,
       eventos: eventosACSabado,
       diaReunionEntreSemana: 'Martes',
       diaReunionFinSemana: 'Sábado',
     })
-    expect(result.length).toBeGreaterThan(0)
+    expect(result).toEqual([])
+
+    const resultAyu = sugerirAyudante('M01', PERSONAS, SIN_HISTORIAL, 'Octubre', [], {
+      semana: semanaAR,
+      eventos: eventosACSabado,
+      diaReunionEntreSemana: 'Martes',
+      diaReunionFinSemana: 'Sábado',
+    })
+    expect(resultAyu).toEqual([])
   })
 
   it('omite sugerencia de ORACION_C si la semana es visita de SC y oracion_visitante es true', () => {

@@ -1,18 +1,15 @@
 // src/components/S140Vista.jsx — Vista HTML nativa del formulario S-140 para impresión y PDF
 import React from 'react'
 import '../styles/s140-print.css'
-import tesorosIcon from '../assets/icons/tesoros.svg'
-import smtIcon from '../assets/icons/smt.svg'
-import nvcIcon from '../assets/icons/nvc.svg'
-import { formatRangoSemanaPrograma } from '../lib/fechas'
+import { TesorosIcon, SmtIcon, NvcIcon } from './S140SectionIcons'
 import { formatearFechaReunionMartes, formatearCapituloBiblico } from '../lib/generarS140'
 import { abreviarNombre, formatearParParticipantes } from '../lib/nombres'
 import { obtenerHorariosS140, formatHora12 } from '../lib/horarios'
-
-// Colores institucionales estándar S-140 solicitados por el usuario
-const COLOR_TB = '#3A7E89'
-const COLOR_SMT = '#D58E00'
-const COLOR_VC = '#BE2D11'
+import {
+  normalizarPlantillaS140,
+  resolverColoresPlantilla,
+  resolverSemanasPorPagina,
+} from '../lib/s140PlantillaConfig'
 
 /**
  * Obtiene el día exacto de la reunión (Martes por defecto o fecha_efectiva si fue desplazada)
@@ -52,6 +49,111 @@ function obtenerEncabezadoSemana(semana) {
   return { fechaTexto: '', capituloTexto: capitulo }
 }
 
+function formatearParticipante(nombre, abreviar = true) {
+  if (!nombre) return ''
+  return abreviar ? abreviarNombre(nombre, 26) : String(nombre).trim()
+}
+
+function formatearPareja(p1, p2, abreviar = true) {
+  if (abreviar) {
+    return formatearParParticipantes(p1, p2, 28)
+  }
+  const n1 = String(p1 || '').trim()
+  const n2 = String(p2 || '').trim()
+  if (n1 && n2) return `${n1} / ${n2}`
+  return n1 || n2 || ' / '
+}
+
+/**
+ * Renderiza la referencia (densidad Media) o descripción completa (densidad Densa) de una parte.
+ */
+function DetalleParte({ densidad, referencia, descripcion }) {
+  if (densidad === 'baja') return null
+
+  if (densidad === 'media') {
+    const texto = String(referencia || '').trim()
+    if (!texto) return null
+    return (
+      <div className="s140-detalle-parte text-[10.5px] text-zinc-600 leading-snug mt-0.5 font-normal">
+        {texto}
+      </div>
+    )
+  }
+
+  // densidad === 'densa'
+  const fuente = String(descripcion || referencia || '').trim()
+  if (!fuente) return null
+  const lineas = fuente.split('\n').map(l => l.trim()).filter(Boolean)
+  if (lineas.length === 0) return null
+
+  return (
+    <div className="s140-detalle-parte text-[10.5px] text-zinc-700 leading-snug mt-0.5 space-y-0.5 font-normal">
+      {lineas.map((linea, i) => (
+        <p key={i} className="m-0">
+          {linea}
+        </p>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Ilustración semanal extraída del EPUB en modo banner o miniatura lateral.
+ */
+function ImagenSemanaRow({ imagen, estilo = 'banner', colSpan = 4 }) {
+  if (!imagen?.dataUrl) return null
+  const pie = imagen.caption || imagen.alt || ''
+
+  if (estilo === 'lateral') {
+    return (
+      <tr>
+        <td colSpan={colSpan} className="pt-1 pb-1.5">
+          <div className="s140-imagen-lateral flex items-center gap-3 p-1.5 rounded border border-zinc-200 bg-zinc-50/70">
+            <img
+              src={imagen.dataUrl}
+              alt={imagen.alt || 'Ilustración de la semana'}
+              className="w-32 h-20 object-cover rounded shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                Ilustración del programa
+              </div>
+              {pie ? (
+                <p className="text-[11px] text-zinc-700 leading-snug mt-0.5 line-clamp-3">
+                  {pie}
+                </p>
+              ) : (
+                <p className="text-[10.5px] text-zinc-500 italic mt-0.5">
+                  Guía de Actividades
+                </p>
+              )}
+            </div>
+          </div>
+        </td>
+      </tr>
+    )
+  }
+
+  return (
+    <tr>
+      <td colSpan={colSpan} className="pt-1 pb-1.5">
+        <figure className="s140-imagen-banner m-0">
+          <img
+            src={imagen.dataUrl}
+            alt={imagen.alt || 'Ilustración de la semana'}
+            className="w-full max-h-[115px] object-cover rounded border border-zinc-200"
+          />
+          {pie && (
+            <figcaption className="text-[10px] text-zinc-600 italic mt-0.5 text-center leading-tight">
+              {pie}
+            </figcaption>
+          )}
+        </figure>
+      </td>
+    </tr>
+  )
+}
+
 /**
  * Encabezado de página institucional (con Cambria para la congregación y doble borde inferior)
  */
@@ -73,12 +175,33 @@ function PageHeader({ nombreCongregacion }) {
 }
 
 /**
- * Bloque individual de una semana del formulario S-140 (4 columnas fijas, sin bordes)
+ * Bloque individual de una semana del formulario S-140 (4 columnas con horario o 3 sin horario)
  */
-function SemanaBloque({ semana, config = null }) {
+function SemanaBloque({ semana, config = null, plantilla = null }) {
   if (!semana) return null
 
+  const tpl = normalizarPlantillaS140(plantilla || config?.s140Plantilla)
+  const colores = resolverColoresPlantilla(tpl)
+  const { mostrarHorarios, mostrarDuraciones, abreviarNombres, mostrarIconosSeccion, densidad } = tpl
+  const colSpanTitulo = mostrarHorarios ? 2 : 1
+  const colSpanCompleto = mostrarHorarios ? 4 : 3
+
   const { fechaTexto, capituloTexto } = obtenerEncabezadoSemana(semana)
+
+  const colgroup = mostrarHorarios ? (
+    <colgroup>
+      <col style={{ width: '6.5%' }} />
+      <col style={{ width: '43.5%' }} />
+      <col style={{ width: '17%' }} />
+      <col style={{ width: '33%' }} />
+    </colgroup>
+  ) : (
+    <colgroup>
+      <col style={{ width: '50%' }} />
+      <col style={{ width: '17%' }} />
+      <col style={{ width: '33%' }} />
+    </colgroup>
+  )
 
   // Si la semana es una asamblea o reunión cancelada, renderizar bloque de aviso oficial
   if (semana.esAsamblea || semana.esCancelada) {
@@ -86,22 +209,17 @@ function SemanaBloque({ semana, config = null }) {
     return (
       <div className="s140-semana-bloque text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug select-text">
         <table className="w-full border-collapse table-fixed bg-white">
-          <colgroup>
-            <col style={{ width: '6.5%' }} />
-            <col style={{ width: '43.5%' }} />
-            <col style={{ width: '17%' }} />
-            <col style={{ width: '33%' }} />
-          </colgroup>
+          {colgroup}
           <tbody>
             <tr>
-              <td colSpan={4} className="s140-fuente-serif py-[3px] font-bold text-[13px] sm:text-[13.5px] text-zinc-950 border-b border-zinc-200 pb-2">
+              <td colSpan={colSpanCompleto} className="s140-fuente-serif py-[3px] font-bold text-[13px] sm:text-[13.5px] text-zinc-950 border-b border-zinc-200 pb-2">
                 <span>{fechaTexto}</span>
                 {capituloTexto && <span className="ml-5">{capituloTexto}</span>}
               </td>
             </tr>
             <tr>
               <td
-                colSpan={4}
+                colSpan={colSpanCompleto}
                 className={`py-8 px-4 text-center rounded-lg border my-2 ${
                   esAsamb
                     ? 'bg-purple-50/50 border-purple-200 text-purple-950'
@@ -150,16 +268,11 @@ function SemanaBloque({ semana, config = null }) {
   return (
     <div className="s140-semana-bloque text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug select-text">
       <table className="w-full border-collapse table-fixed bg-white">
-        <colgroup>
-          <col style={{ width: '6.5%' }} />
-          <col style={{ width: '43.5%' }} />
-          <col style={{ width: '17%' }} />
-          <col style={{ width: '33%' }} />
-        </colgroup>
+        {colgroup}
         <tbody>
           {/* ── FILA 1: FECHA Y PRESIDENTE ── */}
           <tr>
-            <td colSpan={2} className="s140-fuente-serif py-[2.5px] font-bold text-[13px] sm:text-[13.5px] text-zinc-950">
+            <td colSpan={colSpanTitulo} className="s140-fuente-serif py-[2.5px] font-bold text-[13px] sm:text-[13.5px] text-zinc-950">
               <span className="align-middle">{fechaTexto}</span>
               {capituloTexto && (
                 <span className="ml-5 align-middle">{capituloTexto}</span>
@@ -176,17 +289,28 @@ function SemanaBloque({ semana, config = null }) {
               </div>
             </td>
             <td className="s140-fuente-serif py-[2.5px] text-left font-normal text-[13px] sm:text-[13.5px] text-zinc-950 pl-2">
-              {abreviarNombre(semana.presidente, 26)}
+              {formatearParticipante(semana.presidente, abreviarNombres)}
             </td>
           </tr>
 
+          {/* ── ILUSTRACIÓN SEMANAL EPUB (si está habilitada) ── */}
+          {tpl.mostrarImagenesEpub && semana.imagen?.dataUrl && (
+            <ImagenSemanaRow
+              imagen={semana.imagen}
+              estilo={tpl.estiloImagenEpub}
+              colSpan={colSpanCompleto}
+            />
+          )}
+
           {/* ── APERTURA: CANCIÓN Y PALABRAS DE INTRODUCCIÓN ── */}
           <tr>
-            <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
-              {horarios.apertura.cancion}
-            </td>
+            {mostrarHorarios && (
+              <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
+                {horarios.apertura.cancion}
+              </td>
+            )}
             <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px]">
-              <span className="inline-block mr-1.5 text-[9px] leading-none select-none" style={{ color: COLOR_TB }}>●</span>
+              <span className="inline-block mr-1.5 text-[9px] leading-none select-none" style={{ color: colores.tb }}>●</span>
               <span className="font-bold">Canción {semana.can_ap || ''}</span>
             </td>
             <td className="py-[2.5px]">
@@ -195,17 +319,21 @@ function SemanaBloque({ semana, config = null }) {
               </div>
             </td>
             <td className="s140-fuente-serif py-[2.5px] text-left font-normal text-[13px] sm:text-[13.5px] text-zinc-950 pl-2">
-              {abreviarNombre(semana.oracion_ap, 26)}
+              {formatearParticipante(semana.oracion_ap, abreviarNombres)}
             </td>
           </tr>
 
           <tr>
-            <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
-              {horarios.apertura.intro}
-            </td>
+            {mostrarHorarios && (
+              <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
+                {horarios.apertura.intro}
+              </td>
+            )}
             <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px]">
-              <span className="inline-block mr-1.5 text-[9px] leading-none select-none" style={{ color: COLOR_TB }}>●</span>
-              <span>Palabras de introducción (1 min.)</span>
+              <span className="inline-block mr-1.5 text-[9px] leading-none select-none" style={{ color: colores.tb }}>●</span>
+              <span>
+                Palabras de introducción{mostrarDuraciones ? ' (1 min.)' : ''}
+              </span>
             </td>
             <td className="py-[2.5px]"></td>
             <td className="py-[2.5px]"></td>
@@ -213,18 +341,20 @@ function SemanaBloque({ semana, config = null }) {
 
           {/* Separador */}
           <tr className="h-[5px]">
-            <td colSpan={4} className="h-[5px] p-0"></td>
+            <td colSpan={colSpanCompleto} className="h-[5px] p-0"></td>
           </tr>
 
-          {/* ── SECCIÓN 1: TESOROS DE LA BIBLIA (#3A7E89) ── */}
+          {/* ── SECCIÓN 1: TESOROS DE LA BIBLIA ── */}
           <tr>
             <td
-              colSpan={2}
-              style={{ backgroundColor: COLOR_TB }}
+              colSpan={colSpanTitulo}
+              style={{ backgroundColor: colores.tb }}
               className="px-2 py-[3px] text-white"
             >
               <div className="flex items-center gap-1.5">
-                <img src={tesorosIcon} alt="" className="w-4 h-4 object-contain shrink-0" />
+                {mostrarIconosSeccion && (
+                  <TesorosIcon className="w-4 h-4 shrink-0 text-white" />
+                )}
                 <span className="font-bold text-[11.5px] sm:text-[12px] tracking-wider uppercase text-white">
                   TESOROS DE LA BIBLIA
                 </span>
@@ -239,70 +369,108 @@ function SemanaBloque({ semana, config = null }) {
           </tr>
 
           <tr>
-            <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
-              {horarios.tb.discurso}
+            {mostrarHorarios && (
+              <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700 align-top">
+                {horarios.tb.discurso}
+              </td>
+            )}
+            <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug align-top">
+              <div>
+                1. {semana.tb_titulo || 'Discurso de Tesoros'}{' '}
+                {mostrarDuraciones && (
+                  <span className="text-[11.5px] text-zinc-600 font-normal">(10 mins.)</span>
+                )}
+              </div>
+              <DetalleParte
+                densidad={densidad}
+                referencia={semana.tb_ref}
+                descripcion={semana.tb_desc}
+              />
             </td>
-            <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug">
-              1. {semana.tb_titulo || 'Discurso de Tesoros'} <span className="text-[11.5px] text-zinc-600 font-normal">(10 mins.)</span>
-            </td>
-            <td className="py-[2.5px]">
+            <td className="py-[2.5px] align-top">
               <div className="text-right font-bold text-[10.5px] text-zinc-600">
                 Conductor:
               </div>
             </td>
-            <td className="s140-fuente-serif py-[2.5px] text-left font-normal text-[13px] sm:text-[13.5px] text-zinc-950 pl-2">
-              {abreviarNombre(semana.tb_cond, 26)}
+            <td className="s140-fuente-serif py-[2.5px] text-left font-normal text-[13px] sm:text-[13.5px] text-zinc-950 pl-2 align-top">
+              {formatearParticipante(semana.tb_cond, abreviarNombres)}
             </td>
           </tr>
 
           <tr>
-            <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
-              {horarios.tb.perlas}
+            {mostrarHorarios && (
+              <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700 align-top">
+                {horarios.tb.perlas}
+              </td>
+            )}
+            <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug align-top">
+              <div>
+                2. Busquemos perlas escondidas{' '}
+                {mostrarDuraciones && (
+                  <span className="text-[11.5px] text-zinc-600 font-normal">(10 mins.)</span>
+                )}
+              </div>
+              <DetalleParte
+                densidad={densidad}
+                referencia={semana.pe_ref}
+                descripcion={semana.pe_desc}
+              />
             </td>
-            <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug">
-              2. Busquemos perlas escondidas <span className="text-[11.5px] text-zinc-600 font-normal">(10 mins.)</span>
-            </td>
-            <td className="py-[2.5px]">
+            <td className="py-[2.5px] align-top">
               <div className="text-right font-bold text-[10.5px] text-zinc-600">
                 Conductor:
               </div>
             </td>
-            <td className="s140-fuente-serif py-[2.5px] text-left font-normal text-[13px] sm:text-[13.5px] text-zinc-950 pl-2">
-              {abreviarNombre(semana.pe_cond, 26)}
+            <td className="s140-fuente-serif py-[2.5px] text-left font-normal text-[13px] sm:text-[13.5px] text-zinc-950 pl-2 align-top">
+              {formatearParticipante(semana.pe_cond, abreviarNombres)}
             </td>
           </tr>
 
           <tr>
-            <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
-              {horarios.tb.lectura}
+            {mostrarHorarios && (
+              <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700 align-top">
+                {horarios.tb.lectura}
+              </td>
+            )}
+            <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug align-top">
+              <div>
+                3. Lectura de la Biblia{' '}
+                {mostrarDuraciones && (
+                  <span className="text-[11.5px] text-zinc-600 font-normal">(4 mins.)</span>
+                )}
+              </div>
+              <DetalleParte
+                densidad={densidad}
+                referencia={semana.lb_ref}
+                descripcion={semana.lb_desc}
+              />
             </td>
-            <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug">
-              3. Lectura de la Biblia <span className="text-[11.5px] text-zinc-600 font-normal">(4 mins.)</span>
-            </td>
-            <td className="py-[2.5px]">
+            <td className="py-[2.5px] align-top">
               <div className="text-right font-bold text-[10.5px] text-zinc-600">
                 Estudiante:
               </div>
             </td>
-            <td className="s140-fuente-serif py-[2.5px] text-left font-normal text-[13px] sm:text-[13.5px] text-zinc-950 pl-2">
-              {abreviarNombre(semana.lb_est, 26)}
+            <td className="s140-fuente-serif py-[2.5px] text-left font-normal text-[13px] sm:text-[13.5px] text-zinc-950 pl-2 align-top">
+              {formatearParticipante(semana.lb_est, abreviarNombres)}
             </td>
           </tr>
 
           {/* Separador */}
           <tr className="h-[5px]">
-            <td colSpan={4} className="h-[5px] p-0"></td>
+            <td colSpan={colSpanCompleto} className="h-[5px] p-0"></td>
           </tr>
 
-          {/* ── SECCIÓN 2: SEAMOS MEJORES MAESTROS (#D58E00) ── */}
+          {/* ── SECCIÓN 2: SEAMOS MEJORES MAESTROS ── */}
           <tr>
             <td
-              colSpan={2}
-              style={{ backgroundColor: COLOR_SMT }}
+              colSpan={colSpanTitulo}
+              style={{ backgroundColor: colores.smt }}
               className="px-2 py-[3px] text-white"
             >
               <div className="flex items-center gap-1.5">
-                <img src={smtIcon} alt="" className="w-4 h-4 object-contain shrink-0" />
+                {mostrarIconosSeccion && (
+                  <SmtIcon className="w-4 h-4 shrink-0 text-white" />
+                )}
                 <span className="font-bold text-[11.5px] sm:text-[12px] tracking-wider uppercase text-white">
                   SEAMOS MEJORES MAESTROS
                 </span>
@@ -322,29 +490,41 @@ function SemanaBloque({ semana, config = null }) {
             const duracionLabel = p.duracion_min ? `${p.duracion_min} mins.` : 'X mins.'
             const tieneAyudante = Boolean(p.ayu && String(p.ayu).trim() !== '')
 
-            let participanteTexto = ''
+            let participanteTexto
             if (tieneAyudante) {
-              participanteTexto = formatearParParticipantes(p.est, p.ayu, 28)
+              participanteTexto = formatearPareja(p.est, p.ayu, abreviarNombres)
             } else if (p.est) {
-              participanteTexto = abreviarNombre(p.est, 26)
+              participanteTexto = formatearParticipante(p.est, abreviarNombres)
             } else {
               participanteTexto = ' / '
             }
 
             return (
               <tr key={p.numero}>
-                <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
-                  {horaLabel}
+                {mostrarHorarios && (
+                  <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700 align-top">
+                    {horaLabel}
+                  </td>
+                )}
+                <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug align-top">
+                  <div>
+                    {p.numero}. {p.titulo}{' '}
+                    {mostrarDuraciones && (
+                      <span className="text-[11.5px] text-zinc-600 font-normal">({duracionLabel})</span>
+                    )}
+                  </div>
+                  <DetalleParte
+                    densidad={densidad}
+                    referencia={p.referencia}
+                    descripcion={p.descripcion}
+                  />
                 </td>
-                <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug">
-                  {p.numero}. {p.titulo} <span className="text-[11.5px] text-zinc-600 font-normal">({duracionLabel})</span>
-                </td>
-                <td className="py-[2.5px]">
+                <td className="py-[2.5px] align-top">
                   <div className="text-right font-bold text-[10.5px] text-zinc-600">
                     {tieneAyudante || !p.est ? 'Estudiante/Ayudante:' : 'Estudiante:'}
                   </div>
                 </td>
-                <td className={`s140-fuente-serif py-[2.5px] text-left font-normal ${tieneAyudante ? 'text-[12px] sm:text-[12.5px]' : 'text-[13px] sm:text-[13.5px]'} text-zinc-950 pl-2`}>
+                <td className={`s140-fuente-serif py-[2.5px] text-left font-normal ${tieneAyudante ? 'text-[12px] sm:text-[12.5px]' : 'text-[13px] sm:text-[13.5px]'} text-zinc-950 pl-2 align-top`}>
                   {participanteTexto}
                 </td>
               </tr>
@@ -353,18 +533,20 @@ function SemanaBloque({ semana, config = null }) {
 
           {/* Separador */}
           <tr className="h-[5px]">
-            <td colSpan={4} className="h-[5px] p-0"></td>
+            <td colSpan={colSpanCompleto} className="h-[5px] p-0"></td>
           </tr>
 
-          {/* ── SECCIÓN 3: NUESTRA VIDA CRISTIANA (#BE2D11) ── */}
+          {/* ── SECCIÓN 3: NUESTRA VIDA CRISTIANA ── */}
           <tr>
             <td
-              colSpan={2}
-              style={{ backgroundColor: COLOR_VC }}
+              colSpan={colSpanTitulo}
+              style={{ backgroundColor: colores.vc }}
               className="px-2 py-[3px] text-white"
             >
               <div className="flex items-center gap-1.5">
-                <img src={nvcIcon} alt="" className="w-4 h-4 object-contain shrink-0" />
+                {mostrarIconosSeccion && (
+                  <NvcIcon className="w-4 h-4 shrink-0 text-white" />
+                )}
                 <span className="font-bold text-[11.5px] sm:text-[12px] tracking-wider uppercase text-white">
                   NUESTRA VIDA CRISTIANA
                 </span>
@@ -376,11 +558,13 @@ function SemanaBloque({ semana, config = null }) {
 
           {/* Canción de Vida Cristiana */}
           <tr>
-            <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
-              {horarios.vc.cancion}
-            </td>
+            {mostrarHorarios && (
+              <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
+                {horarios.vc.cancion}
+              </td>
+            )}
             <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px]">
-              <span className="inline-block mr-1.5 text-[9px] leading-none select-none" style={{ color: COLOR_VC }}>●</span>
+              <span className="inline-block mr-1.5 text-[9px] leading-none select-none" style={{ color: colores.vc }}>●</span>
               <span className="font-bold">Canción {semana.can_vc || ''}</span>
             </td>
             <td className="py-[2.5px]"></td>
@@ -394,19 +578,31 @@ function SemanaBloque({ semana, config = null }) {
 
             return (
               <tr key={v.numero}>
-                <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
-                  {horaLabel}
+                {mostrarHorarios && (
+                  <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700 align-top">
+                    {horaLabel}
+                  </td>
+                )}
+                <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug align-top">
+                  <div>
+                    {v.numero}. {v.titulo}{' '}
+                    {mostrarDuraciones && (
+                      <span className="text-[11.5px] text-zinc-600 font-normal">({duracionLabel})</span>
+                    )}
+                  </div>
+                  <DetalleParte
+                    densidad={densidad}
+                    referencia={v.referencia}
+                    descripcion={v.descripcion}
+                  />
                 </td>
-                <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug">
-                  {v.numero}. {v.titulo} <span className="text-[11.5px] text-zinc-600 font-normal">({duracionLabel})</span>
-                </td>
-                <td className="py-[2.5px]">
+                <td className="py-[2.5px] align-top">
                   <div className="text-right font-bold text-[10.5px] text-zinc-600">
                     Conductor:
                   </div>
                 </td>
-                <td className="s140-fuente-serif py-[2.5px] text-left font-normal text-[13px] sm:text-[13.5px] text-zinc-950 pl-2">
-                  {abreviarNombre(v.cond, 26)}
+                <td className="s140-fuente-serif py-[2.5px] text-left font-normal text-[13px] sm:text-[13.5px] text-zinc-950 pl-2 align-top">
+                  {formatearParticipante(v.cond, abreviarNombres)}
                 </td>
               </tr>
             )
@@ -414,26 +610,47 @@ function SemanaBloque({ semana, config = null }) {
 
           {/* Estudio Bíblico de la Congregación o Discurso de Servicio (Visita SC) */}
           <tr>
-            <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
-              {horarios.vc.ebcHora || (semana.ebc_hora_inicio ? formatHora12(semana.ebc_hora_inicio) : '8:XX')}
-            </td>
-            <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug">
-              {semana.esVisitaSC ? (
-                <span>{numeroEBC}. Discurso de servicio <span className="text-[11.5px] text-zinc-600 font-normal">(30 mins.)</span></span>
-              ) : (
-                <span>{numeroEBC}. Estudio bíblico de la congregación <span className="text-[11.5px] text-zinc-600 font-normal">(30 mins.)</span></span>
+            {mostrarHorarios && (
+              <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700 align-top">
+                {horarios.vc.ebcHora || (semana.ebc_hora_inicio ? formatHora12(semana.ebc_hora_inicio) : '8:XX')}
+              </td>
+            )}
+            <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug align-top">
+              <div>
+                {semana.esVisitaSC ? (
+                  <span>
+                    {numeroEBC}. Discurso de servicio{' '}
+                    {mostrarDuraciones && (
+                      <span className="text-[11.5px] text-zinc-600 font-normal">(30 mins.)</span>
+                    )}
+                  </span>
+                ) : (
+                  <span>
+                    {numeroEBC}. Estudio bíblico de la congregación{' '}
+                    {mostrarDuraciones && (
+                      <span className="text-[11.5px] text-zinc-600 font-normal">(30 mins.)</span>
+                    )}
+                  </span>
+                )}
+              </div>
+              {!semana.esVisitaSC && (
+                <DetalleParte
+                  densidad={densidad}
+                  referencia={semana.ebc_ref}
+                  descripcion={semana.ebc_desc}
+                />
               )}
             </td>
-            <td className="py-[2.5px]">
+            <td className="py-[2.5px] align-top">
               <div className="text-right font-bold text-[10.5px] text-zinc-600">
                 {semana.esVisitaSC ? 'Discursante:' : 'Conductor/Lector:'}
               </div>
             </td>
-            <td className={`s140-fuente-serif py-[2.5px] text-left font-normal ${semana.ebc_cond && semana.ebc_lect ? 'text-[12px] sm:text-[12.5px]' : 'text-[13px] sm:text-[13.5px]'} text-zinc-950 pl-2`}>
+            <td className={`s140-fuente-serif py-[2.5px] text-left font-normal ${semana.ebc_cond && semana.ebc_lect ? 'text-[12px] sm:text-[12.5px]' : 'text-[13px] sm:text-[13.5px]'} text-zinc-950 pl-2 align-top`}>
               {semana.esVisitaSC ? (
-                abreviarNombre(semana.ebc_cond || 'Superintendente de Circuito', 26)
+                formatearParticipante(semana.ebc_cond || 'Superintendente de Circuito', abreviarNombres)
               ) : (semana.ebc_cond || semana.ebc_lect ? (
-                formatearParParticipantes(semana.ebc_cond, semana.ebc_lect, 28)
+                formatearPareja(semana.ebc_cond, semana.ebc_lect, abreviarNombres)
               ) : (
                 ' / '
               ))}
@@ -442,12 +659,16 @@ function SemanaBloque({ semana, config = null }) {
 
           {/* Palabras de conclusión */}
           <tr>
-            <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
-              {horarios.cierre.conclu}
-            </td>
+            {mostrarHorarios && (
+              <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
+                {horarios.cierre.conclu}
+              </td>
+            )}
             <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px]">
-              <span className="inline-block mr-1.5 text-[9px] leading-none select-none" style={{ color: COLOR_VC }}>●</span>
-              <span>Palabras de conclusión (3 min.)</span>
+              <span className="inline-block mr-1.5 text-[9px] leading-none select-none" style={{ color: colores.vc }}>●</span>
+              <span>
+                Palabras de conclusión{mostrarDuraciones ? ' (3 min.)' : ''}
+              </span>
             </td>
             <td className="py-[2.5px]"></td>
             <td className="py-[2.5px]"></td>
@@ -455,11 +676,13 @@ function SemanaBloque({ semana, config = null }) {
 
           {/* Canción y oración final */}
           <tr>
-            <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
-              {horarios.cierre.cancion}
-            </td>
+            {mostrarHorarios && (
+              <td className="py-[2.5px] text-left font-bold text-[11.5px] text-zinc-700">
+                {horarios.cierre.cancion}
+              </td>
+            )}
             <td className="py-[2.5px] text-zinc-950 text-[13px] sm:text-[13.5px]">
-              <span className="inline-block mr-1.5 text-[9px] leading-none select-none" style={{ color: COLOR_VC }}>●</span>
+              <span className="inline-block mr-1.5 text-[9px] leading-none select-none" style={{ color: colores.vc }}>●</span>
               <span className="font-bold">Canción {semana.can_ci || ''}</span>
             </td>
             <td className="py-[2.5px]">
@@ -468,7 +691,7 @@ function SemanaBloque({ semana, config = null }) {
               </div>
             </td>
             <td className="s140-fuente-serif py-[2.5px] text-left font-normal text-[13px] sm:text-[13.5px] text-zinc-950 pl-2">
-              {abreviarNombre(semana.oracion_ci, 26)}
+              {formatearParticipante(semana.oracion_ci, abreviarNombres)}
             </td>
           </tr>
         </tbody>
@@ -479,9 +702,14 @@ function SemanaBloque({ semana, config = null }) {
 
 /**
  * Componente principal S140Vista:
- * Renderiza todas las semanas organizadas en pares de 2 por hoja Letter.
+ * Renderiza todas las semanas organizadas según la configuración de plantilla (1 o 2 por hoja Letter).
  */
-export default function S140Vista({ semanas = [], nombreCongregacion = '', config = null }) {
+export default function S140Vista({
+  semanas = [],
+  nombreCongregacion = '',
+  config = null,
+  plantilla = null,
+}) {
   if (!semanas || semanas.length === 0) {
     return (
       <div className="p-8 text-center text-zinc-500 bg-white rounded-lg border border-zinc-200">
@@ -490,16 +718,20 @@ export default function S140Vista({ semanas = [], nombreCongregacion = '', confi
     )
   }
 
-  // Agrupar semanas en pares de 2 por página física
+  const tpl = normalizarPlantillaS140(plantilla || config?.s140Plantilla)
+  const porPagina = resolverSemanasPorPagina(tpl)
+
+  // Agrupar semanas en páginas físicas (1 o 2 por hoja)
   const paginas = []
-  for (let i = 0; i < semanas.length; i += 2) {
-    paginas.push([semanas[i], semanas[i + 1] || null])
+  for (let i = 0; i < semanas.length; i += porPagina) {
+    paginas.push(semanas.slice(i, i + porPagina))
   }
 
   return (
     <div id="s140-print-root" className="s140-root s140-fuente-cuerpo">
-      {paginas.map(([semana1, semana2], idx) => {
+      {paginas.map((semanasPagina, idx) => {
         const esUltima = idx === paginas.length - 1
+        const [semana1, semana2] = semanasPagina
 
         return (
           <React.Fragment key={idx}>
@@ -508,21 +740,26 @@ export default function S140Vista({ semanas = [], nombreCongregacion = '', confi
                 <PageHeader nombreCongregacion={nombreCongregacion} />
 
                 <div className="flex flex-col justify-start gap-6 sm:gap-7">
-                  <SemanaBloque semana={semana1} config={config} />
+                  <SemanaBloque semana={semana1} config={config} plantilla={tpl} />
 
-                  {semana2 ? (
-                    <SemanaBloque semana={semana2} config={config} />
-                  ) : (
-                    /* Si el total de semanas es impar, la mitad inferior queda vacía sin filas falsas */
-                    <div className="flex-1 min-h-[140px] pointer-events-none" />
-                  )}
+                  {porPagina === 2 &&
+                    (semana2 ? (
+                      <SemanaBloque semana={semana2} config={config} plantilla={tpl} />
+                    ) : (
+                      /* Si el total de semanas es impar en 2/pág, la mitad inferior queda vacía sin filas falsas */
+                      <div className="flex-1 min-h-[140px] pointer-events-none" />
+                    ))}
                 </div>
               </div>
 
               {/* Pie de página oficial S-140 */}
-              <div className="pt-2 text-left select-none">
-                <span className="text-[10px] text-zinc-500 font-normal tracking-tight">S-140-S 11/23</span>
-              </div>
+              {tpl.mostrarPieOficial ? (
+                <div className="pt-2 text-left select-none">
+                  <span className="text-[10px] text-zinc-500 font-normal tracking-tight">S-140-S 11/23</span>
+                </div>
+              ) : (
+                <div className="pt-2" />
+              )}
             </div>
 
             {/* Separador visual entre páginas solo para pantalla */}

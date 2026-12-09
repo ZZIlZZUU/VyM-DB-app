@@ -411,7 +411,7 @@ describe('fechas helper utils (abreviaturas, preferencias y programa S-140)', ()
       expect(impacto.tituloEvento).toBe('Asamblea Regional 2026')
     })
 
-    it('NO cancela la reunión de entre semana si la Asamblea de Circuito es en fin de semana', () => {
+    it('cancela la reunión de entre semana aunque la Asamblea de Circuito sea en fin de semana', () => {
       const eventos = [
         {
           id: 'evt-ac-1',
@@ -423,8 +423,24 @@ describe('fechas helper utils (abreviaturas, preferencias y programa S-140)', ()
         },
       ]
       const impacto = getImpactoEventoSemana(semanaMock, eventos, 'Martes', 'Sábado')
-      expect(impacto.cancelaEntreSemana).toBe(false)
-      expect(impacto.esAsamblea).toBe(false)
+      expect(impacto.cancelaEntreSemana).toBe(true)
+      expect(impacto.esAsamblea).toBe(true)
+      expect(impacto.tituloEvento).toBe('Asamblea de Circuito')
+    })
+
+    it('cancela la reunión de entre semana si la Asamblea de Circuito coincide en domingo o entre semana', () => {
+      const eventos = [
+        {
+          id: 'evt-ac-domingo',
+          tipo_evento: 'asamblea_circuito',
+          titulo_evento: 'Asamblea de Circuito Especial',
+          fecha_original: '2026-11-08', // Domingo
+          fecha_efectiva: '2026-11-08',
+        },
+      ]
+      const impacto = getImpactoEventoSemana(semanaMock, eventos, 'Martes', 'Sábado')
+      expect(impacto.cancelaEntreSemana).toBe(true)
+      expect(impacto.esAsamblea).toBe(true)
     })
 
     it('cancela la reunión de entre semana si la Asamblea de Circuito coincide entre semana', () => {

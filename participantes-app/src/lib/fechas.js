@@ -396,9 +396,8 @@ export function getImpactoEventoSemana(
   const afectaEntreSemana = afecta === 'entre_semana' || afecta === 'ambas'
 
   // Reglas de negocio confirmadas por el usuario:
-  // 1. Asamblea Regional siempre cancela la reunión de entre semana de esa misma semana
-  // 2. Asamblea de Circuito solo cancela si afecta entre semana (ej. si se celebró en día de reunión)
-  // 3. Reunión cancelada cancela si afecta entre semana
+  // 1. Asamblea Regional y Asamblea de Circuito siempre cancelan la reunión de entre semana de esa misma semana
+  // 2. Reunión cancelada cancela si afecta entre semana
   const esAR = tipo === 'asamblea_regional'
   const esAC = tipo === 'asamblea_circuito'
   const esCanc = tipo === 'reunion_cancelada'
@@ -407,8 +406,8 @@ export function getImpactoEventoSemana(
   const esSuc = tipo === 'visita_sucursal'
   const esVisita = esSC || esSuc
 
-  const cancelaEntreSemana = esAR || ((esAC || esCanc) && afectaEntreSemana)
-  const esAsamblea = esAR || (esAC && cancelaEntreSemana)
+  const cancelaEntreSemana = esAR || esAC || (esCanc && afectaEntreSemana)
+  const esAsamblea = esAR || esAC
 
   const tituloEvento = ev.titulo_evento || (
     esAR ? 'Asamblea Regional' :

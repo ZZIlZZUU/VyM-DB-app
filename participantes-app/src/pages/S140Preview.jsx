@@ -1,19 +1,37 @@
 // src/pages/S140Preview.jsx — Página de vista previa e impresión aislada del formulario S-140
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Printer, FileDown, Loader2, ChevronDown } from 'lucide-react'
+import {
+  ArrowLeft,
+  Printer,
+  FileDown,
+  Loader2,
+  ChevronDown,
+  SlidersHorizontal,
+} from 'lucide-react'
 import S140Vista from '../components/S140Vista'
+import S140PlantillaMenu from '../components/S140PlantillaMenu'
 import { supabase } from '../lib/supabase'
 import { buildDatosDesdeSupabase, generarYDescargarS140 } from '../lib/generarS140'
 import { Button } from '../components/ui/Button'
+import { Sheet } from '../components/ui/Sheet'
 import { useConfiguracion } from '../hooks/useConfiguracion'
+import {
+  DEFAULT_S140_PLANTILLA,
+  S140_PALETAS,
+  normalizarPlantillaS140,
+  resolverSemanasPorPagina,
+  sonPlantillasIguales,
+} from '../lib/s140PlantillaConfig'
+import { enriquecerSemanasConEpub } from '../lib/s140EpubEnricher'
 
 export default function S140Preview() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { config } = useConfiguracion()
+  const { config, saving: savingConfig, guardarPlantillaS140 } = useConfiguracion()
 
   const [semanas, setSemanas] = useState(() => location.state?.semanas || [])
+  const [semanasEnriquecidas, setSemanasEnriquecidas] = useState(null)
   const [congregacion, setCongregacion] = useState(
     () => location.state?.congregacion || ''
   )
@@ -21,6 +39,41 @@ export default function S140Preview() {
   const [generatingDocx, setGeneratingDocx] = useState(false)
   const [menuWordOpen, setMenuWordOpen] = useState(false)
   const menuWordRef = useRef(null)
+
+  // Estado del menú de personalización de plantilla S-140
+  const [menuPlantillaOpen, setMenuPlantillaOpen] = useState(false)
+  const [plantilla, setPlantilla] = useState(() =>
+    normalizarPlantillaS140(
+      location.state?.config?.s140Plantilla || config?.s140Plantilla
+    )
+  )
+  const userModifiedPlantillaRef = useRef(false)
+  const [saveStatus, setSaveStatus] = useState(null)
+  const [epubStatus, setEpubStatus] = useState({ loading: false, stats: null })
+  const hydratedKeyRef = useRef('')
+
+  const [isLargeScreen, setIsLargeScreen] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : true
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return undefined
+    }
+    const mql = window.matchMedia('(min-width: 1024px)')
+    const onChange = e => setIsLargeScreen(e.matches)
+    mql.addEventListener('change', onChange)
+    return () => mql.removeEventListener('change', onChange)
+  }, [])
+
+  // Sincronizar con la configuración cargada desde Supabase si el usuario aún no editó localmente
+  useEffect(() => {
+    if (!userModifiedPlantillaRef.current && config?.s140Plantilla) {
+      setPlantilla(normalizarPlantillaS140(config.s140Plantilla))
+    }
+  }, [config?.s140Plantilla])
 
   // Carga de respaldo si se entra directamente por URL o tras recargar la página
   useEffect(() => {
@@ -45,11 +98,20 @@ export default function S140Preview() {
         const cfgData = cfgRes.data || []
         const evtData = evtRes?.data || []
 
-        const nombreCfg = cfgData.find(c => c.clave === 'nombre_congregacion')?.valor || 'Congregación del Recreo'
+        const nombreCfg =
+          cfgData.find(c => c.clave === 'nombre_congregacion')?.valor ||
+          'Congregación del Recreo'
         setCongregacion(nombreCfg)
 
         if (semData.length > 0) {
-          const semanasNorm = buildDatosDesdeSupabase(semData, parData, asigData, perData, evtData, config)
+          const semanasNorm = buildDatosDesdeSupabase(
+            semData,
+            parData,
+            asigData,
+            perData,
+            evtData,
+            config
+          )
           setSemanas(semanasNorm)
         }
       } catch (err) {
@@ -60,10 +122,110 @@ export default function S140Preview() {
     }
 
     cargarDatosDesdeSupabase()
-  }, [semanas.length])
+  }, [semanas.length, config])
+
+  // Hidratación automática bajo demanda desde EPUBs en Storage cuando se activan Imágenes o Densidad Media/Densa
+  useEffect(() => {
+    const requiereEnriquecimiento =
+      plantilla.mostrarImagenesEpub || plantilla.densidad !== 'baja'
+    if (!requiereEnriquecimiento || semanas.length === 0) return
+
+    const claveSemanas = semanas.map(s => `${s.id || s.fecha_inicio}:${s.epub_filename || ''}`).join('|')
+    if (hydratedKeyRef.current === claveSemanas) return
+
+    let cancelled = false
+    async function hidratar() {
+      setEpubStatus(prev => ({ ...prev, loading: true }))
+      try {
+        const base = semanasEnriquecidas || semanas
+        const { semanasEnriquecidas: nuevas, stats } = await enriquecerSemanasConEpub({
+          semanas: base,
+          supabaseClient: supabase,
+        })
+        if (!cancelled) {
+          hydratedKeyRef.current = claveSemanas
+          setSemanasEnriquecidas(nuevas)
+          setEpubStatus({ loading: false, stats })
+        }
+      } catch (err) {
+        console.warn('[S140Preview] Error hidratando desde EPUB:', err)
+        if (!cancelled) {
+          setEpubStatus(prev => ({ ...prev, loading: false }))
+        }
+      }
+    }
+
+    hidratar()
+    return () => {
+      cancelled = true
+    }
+  }, [
+    plantilla.mostrarImagenesEpub,
+    plantilla.densidad,
+    semanas,
+    semanasEnriquecidas,
+  ])
+
+  const semanasMostradas = semanasEnriquecidas || semanas
+
+  async function handleUploadLocalEpub(file) {
+    if (!file || semanasMostradas.length === 0) return
+    setEpubStatus(prev => ({ ...prev, loading: true }))
+    try {
+      const { semanasEnriquecidas: nuevas, stats } = await enriquecerSemanasConEpub({
+        semanas: semanasMostradas,
+        archivoLocal: file,
+      })
+      setSemanasEnriquecidas(nuevas)
+      setEpubStatus({ loading: false, stats })
+      hydratedKeyRef.current = semanas
+        .map(s => `${s.id || s.fecha_inicio}:${s.epub_filename || ''}`)
+        .join('|')
+    } catch (err) {
+      console.error('[S140Preview] Error procesando EPUB local:', err)
+      setEpubStatus(prev => ({ ...prev, loading: false }))
+      setSaveStatus({
+        type: 'error',
+        text: 'No se pudo leer el archivo EPUB seleccionado.',
+      })
+    }
+  }
+
+  function handleChangePlantilla(nueva) {
+    userModifiedPlantillaRef.current = true
+    setSaveStatus(null)
+    setPlantilla(normalizarPlantillaS140(nueva))
+  }
+
+  function handleResetPlantilla() {
+    userModifiedPlantillaRef.current = true
+    setSaveStatus(null)
+    setPlantilla(normalizarPlantillaS140(DEFAULT_S140_PLANTILLA))
+  }
+
+  async function handleSavePlantilla() {
+    setSaveStatus(null)
+    const res = await guardarPlantillaS140(plantilla)
+    if (res.ok) {
+      userModifiedPlantillaRef.current = false
+      setSaveStatus({
+        type: 'success',
+        text: 'Plantilla guardada para toda la congregación.',
+      })
+    } else {
+      const msg = res.error?.message || ''
+      const esPermiso = /policy|permission|rls|row-level|42501/i.test(msg)
+      setSaveStatus({
+        type: 'error',
+        text: esPermiso
+          ? 'Solo los administradores pueden guardar para toda la congregación. Puedes seguir imprimiendo o descargando Word con tus ajustes.'
+          : `No se pudo guardar en Supabase: ${msg || 'Error desconocido'}`,
+      })
+    }
+  }
 
   function handlePrint() {
-    const primerSemana = semanas[0]?.fecha ? `${semanas[0].fecha}` : ''
+    const primerSemana = semanasMostradas[0]?.fecha ? `${semanasMostradas[0].fecha}` : ''
     const prevTitle = document.title
     document.title = `S-140 ${congregacion || ''} ${primerSemana}`.trim()
 
@@ -101,9 +263,10 @@ export default function S140Preview() {
       setMenuWordOpen(false)
       await generarYDescargarS140({
         congregacion,
-        semanas,
+        semanas: semanasMostradas,
         config,
         modo,
+        plantilla,
       })
     } catch (err) {
       console.error('[S140Preview] Error al generar Word:', err)
@@ -112,13 +275,42 @@ export default function S140Preview() {
     }
   }
 
-  const totalPaginas = Math.ceil(semanas.length / 2)
+  const porPagina = resolverSemanasPorPagina(plantilla)
+  const totalPaginas = Math.ceil(semanasMostradas.length / porPagina)
+  const hasChanges = useMemo(
+    () => !sonPlantillasIguales(plantilla, config?.s140Plantilla || DEFAULT_S140_PLANTILLA),
+    [plantilla, config?.s140Plantilla]
+  )
+
+  const resumenBadgePlantilla = useMemo(() => {
+    const pal = S140_PALETAS[plantilla.paletaId]?.label?.split(' ')[0] || 'Actual'
+    const dens =
+      plantilla.densidad === 'media'
+        ? 'Media'
+        : plantilla.densidad === 'densa'
+        ? 'Densa'
+        : 'Baja'
+    return plantilla.mostrarImagenesEpub ? `${pal} · ${dens} · Img` : `${pal} · ${dens}`
+  }, [plantilla])
+
+  const menuProps = {
+    plantilla,
+    onChange: handleChangePlantilla,
+    onReset: handleResetPlantilla,
+    onSave: handleSavePlantilla,
+    saving: savingConfig,
+    hasChanges,
+    saveStatus,
+    epubStatus,
+    onUploadLocalEpub: handleUploadLocalEpub,
+    onClose: () => setMenuPlantillaOpen(false),
+  }
 
   return (
     <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col selection:bg-emerald-500/20 print:bg-white print:text-black print:min-h-0">
       {/* ── BARRA SUPERIOR DE HERRAMIENTAS (Solo visible en pantalla) ── */}
       <header className="sticky top-0 z-50 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 px-4 sm:px-6 py-3 shadow-xs print:hidden">
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3 w-full sm:w-auto">
             <Button
               variant="outline"
@@ -129,10 +321,12 @@ export default function S140Preview() {
               Volver al Programa
             </Button>
             <div>
-              <h1 className="text-sm font-semibold text-text1 leading-tight flex items-center gap-2">
+              <h1 className="text-sm font-semibold text-text1 leading-tight flex items-center gap-2 flex-wrap">
                 <span>Vista Previa S-140</span>
                 <span className="text-xs font-normal text-text3 px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800">
-                  {semanas.length} {semanas.length === 1 ? 'semana' : 'semanas'} · {totalPaginas} {totalPaginas === 1 ? 'página' : 'páginas'}
+                  {semanasMostradas.length}{' '}
+                  {semanasMostradas.length === 1 ? 'semana' : 'semanas'} · {totalPaginas}{' '}
+                  {totalPaginas === 1 ? 'página' : 'páginas'}
                 </span>
               </h1>
               <p className="text-[11px] text-text3">
@@ -141,7 +335,26 @@ export default function S140Preview() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end flex-wrap">
+            <Button
+              variant={menuPlantillaOpen ? 'accent' : 'outline'}
+              size="sm"
+              icon={SlidersHorizontal}
+              onClick={() => setMenuPlantillaOpen(prev => !prev)}
+              title="Personalizar colores, imágenes y densidad de la plantilla S-140"
+            >
+              <span>Personalizar</span>
+              <span
+                className={`hidden md:inline-block text-[10px] px-1.5 py-0.5 rounded-md font-mono ${
+                  menuPlantillaOpen
+                    ? 'bg-white/20 text-white'
+                    : 'bg-zinc-100 dark:bg-zinc-800 text-text3'
+                }`}
+              >
+                {resumenBadgePlantilla}
+              </span>
+            </Button>
+
             <div className="relative inline-flex items-center rounded-xl" ref={menuWordRef}>
               <Button
                 variant="outline"
@@ -175,7 +388,9 @@ export default function S140Preview() {
                     <FileDown className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                     <div className="flex flex-col">
                       <span className="font-semibold text-zinc-900 dark:text-zinc-100">Formato dinámico</span>
-                      <span className="text-[10px] text-zinc-500 font-normal">Nativo, 2 semanas por pág.</span>
+                      <span className="text-[10px] text-zinc-500 font-normal">
+                        Nativo, aplica ajustes de plantilla
+                      </span>
                     </div>
                   </button>
 
@@ -198,7 +413,7 @@ export default function S140Preview() {
               variant="accent"
               size="sm"
               icon={Printer}
-              disabled={loading || semanas.length === 0}
+              disabled={loading || semanasMostradas.length === 0}
               onClick={handlePrint}
               title="Abrir diálogo de impresión o guardar como PDF"
             >
@@ -208,23 +423,47 @@ export default function S140Preview() {
         </div>
       </header>
 
-      {/* ── CONTENEDOR DE PÁGINAS S-140 ── */}
-      <main className="flex-1 s140-contenedor-pantalla print:p-0 print:bg-white">
-        {loading ? (
-          <div className="py-24 text-center flex flex-col items-center justify-center gap-3 text-text3">
-            <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
-            <p className="text-xs font-medium">Preparando vista previa del S-140...</p>
-          </div>
-        ) : (
-          <div className="max-w-4xl mx-auto print:max-w-none print:m-0 print:p-0">
-            <S140Vista
-              semanas={semanas}
-              nombreCongregacion={congregacion || config?.nombreCongregacion}
-              config={config}
-            />
-          </div>
+      {/* ── ÁREA PRINCIPAL: PANEL LATERAL + CONTENEDOR DE PÁGINAS S-140 ── */}
+      <div className="flex-1 flex items-stretch min-w-0 print:block">
+        {menuPlantillaOpen && isLargeScreen && (
+          <aside className="w-80 shrink-0 border-r border-border bg-surface sticky top-[57px] h-[calc(100vh-57px)] z-30 print:hidden">
+            <S140PlantillaMenu {...menuProps} />
+          </aside>
         )}
-      </main>
+
+        <main className="flex-1 min-w-0 overflow-x-auto s140-contenedor-pantalla print:p-0 print:bg-white print:overflow-visible">
+          {loading ? (
+            <div className="py-24 text-center flex flex-col items-center justify-center gap-3 text-text3">
+              <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+              <p className="text-xs font-medium">Preparando vista previa del S-140...</p>
+            </div>
+          ) : (
+            <div className="max-w-4xl mx-auto print:max-w-none print:m-0 print:p-0">
+              <S140Vista
+                semanas={semanasMostradas}
+                nombreCongregacion={congregacion || config?.nombreCongregacion}
+                config={config}
+                plantilla={plantilla}
+              />
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* ── SHEET MÓVIL / TABLET PARA PERSONALIZAR PLANTILLA ── */}
+      {!isLargeScreen && (
+        <Sheet
+          isOpen={menuPlantillaOpen}
+          onClose={() => setMenuPlantillaOpen(false)}
+          title="Personalizar plantilla S-140"
+          description="Colores de cabeceras, imágenes del programa y densidad."
+          width="sm"
+        >
+          <div className="-mx-5 -my-4">
+            <S140PlantillaMenu {...menuProps} showHeader={false} />
+          </div>
+        </Sheet>
+      )}
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
+import { DEFAULT_S140_PLANTILLA, normalizarPlantillaS140 } from '../lib/s140PlantillaConfig'
 
 export const CONFIG_DEFAULTS = {
   nombreCongregacion: 'Congregacion del Recreo',
@@ -22,6 +23,7 @@ export const CONFIG_DEFAULTS = {
   margenTransicionMin: 1,              // Margen entre partes (0, 1, 2 min)
   duracionCierreMin: 8,                // Duración de conclusión + cántico + oración final
   horarioPersonalizadoFilas: null,     // Configuración personalizada por fila { [filaId]: { modo, hora } }
+  s140Plantilla: DEFAULT_S140_PLANTILLA, // Personalización visual y de densidad del S-140
 }
 
 export function parseConfigRows(rows) {
@@ -48,6 +50,18 @@ export function parseConfigRows(rows) {
     }
   }
 
+  let s140Plantilla = {
+    ...DEFAULT_S140_PLANTILLA,
+    coloresPersonalizados: { ...DEFAULT_S140_PLANTILLA.coloresPersonalizados },
+  }
+  if (map.s140_plantilla_config) {
+    try {
+      s140Plantilla = normalizarPlantillaS140(map.s140_plantilla_config)
+    } catch (e) {
+      console.warn('[useConfiguracion] Error parseando s140_plantilla_config:', e)
+    }
+  }
+
   return {
     nombreCongregacion: map.nombre_congregacion?.trim() || CONFIG_DEFAULTS.nombreCongregacion,
     diaReunionEntreSemana: map.dia_reunion_entre_semana?.trim() || CONFIG_DEFAULTS.diaReunionEntreSemana,
@@ -68,6 +82,7 @@ export function parseConfigRows(rows) {
     margenTransicionMin: map.margen_transicion_min != null ? Number(map.margen_transicion_min) : CONFIG_DEFAULTS.margenTransicionMin,
     duracionCierreMin: map.duracion_cierre_min != null ? Number(map.duracion_cierre_min) : CONFIG_DEFAULTS.duracionCierreMin,
     horarioPersonalizadoFilas: horarioFilas,
+    s140Plantilla,
   }
 }
 
@@ -182,6 +197,12 @@ export function useConfiguracion() {
         { clave: 'margen_transicion_min', valor: String(nuevosValores.margenTransicionMin ?? CONFIG_DEFAULTS.margenTransicionMin) },
         { clave: 'duracion_cierre_min', valor: String(nuevosValores.duracionCierreMin ?? CONFIG_DEFAULTS.duracionCierreMin) },
         { clave: 'horario_personalizado_filas', valor: JSON.stringify(nuevosValores.horarioPersonalizadoFilas || {}) },
+        {
+          clave: 's140_plantilla_config',
+          valor: JSON.stringify(
+            normalizarPlantillaS140(nuevosValores.s140Plantilla || memoryConfig?.s140Plantilla)
+          ),
+        },
         { clave: 'configuracion_inicial_completada', valor: 'true' },
       ]
 
@@ -211,6 +232,7 @@ export function useConfiguracion() {
         margenTransicionMin: nuevosValores.margenTransicionMin != null ? Number(nuevosValores.margenTransicionMin) : CONFIG_DEFAULTS.margenTransicionMin,
         duracionCierreMin: nuevosValores.duracionCierreMin != null ? Number(nuevosValores.duracionCierreMin) : CONFIG_DEFAULTS.duracionCierreMin,
         horarioPersonalizadoFilas: nuevosValores.horarioPersonalizadoFilas || null,
+        s140Plantilla: normalizarPlantillaS140(nuevosValores.s140Plantilla || memoryConfig?.s140Plantilla),
       }
 
       memoryConfig = updated
@@ -228,6 +250,36 @@ export function useConfiguracion() {
     }
   }, [])
 
+  const guardarPlantillaS140 = useCallback(async (nuevaPlantilla) => {
+    setSaving(true)
+    setError(null)
+    try {
+      const normalizada = normalizarPlantillaS140(nuevaPlantilla)
+      const { error: upsertErr } = await supabase
+        .from('configuracion')
+        .upsert(
+          [{ clave: 's140_plantilla_config', valor: JSON.stringify(normalizada) }],
+          { onConflict: 'clave' }
+        )
+
+      if (upsertErr) throw upsertErr
+
+      const base = memoryConfig || config || { ...CONFIG_DEFAULTS }
+      const updated = { ...base, s140Plantilla: normalizada }
+      memoryConfig = updated
+      setConfig(updated)
+      localStorage.setItem('app_config_cache', JSON.stringify(updated))
+      window.dispatchEvent(new CustomEvent('configuracion-actualizada', { detail: updated }))
+      return { ok: true, data: normalizada }
+    } catch (err) {
+      console.error('[useConfiguracion] Error guardando plantilla S-140:', err)
+      setError(err?.message || 'Error al guardar plantilla S-140')
+      return { ok: false, error: err }
+    } finally {
+      setSaving(false)
+    }
+  }, [config])
+
   return {
     config,
     loading,
@@ -235,5 +287,6 @@ export function useConfiguracion() {
     error,
     recargar: fetchConfig,
     guardarConfiguracion,
+    guardarPlantillaS140,
   }
 }

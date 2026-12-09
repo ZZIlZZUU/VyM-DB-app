@@ -1,6 +1,11 @@
 // src/lib/generadorS140Xml.js — Generador nativo OpenXML para el formulario S-140 (.docx)
 import { obtenerHorariosS140, formatHora12 } from './horarios.js'
 import { abreviarNombre, formatearParParticipantes } from './nombres.js'
+import {
+  normalizarPlantillaS140,
+  resolverColoresPlantilla,
+  resolverSemanasPorPagina,
+} from './s140PlantillaConfig.js'
 
 // ── Helpers de fecha y texto para el S-140 ──────────────────
 export const MESES_S140 = [
@@ -78,6 +83,49 @@ export const COLOR_TB = '3A7E89'
 export const COLOR_SMT = 'D58E00'
 export const COLOR_VC = 'BE2D11'
 export const COLOR_TEXTO_GRIS = '575A5D'
+
+function formatearNombreXml(nombre, abreviar = true) {
+  if (!nombre) return ''
+  return abreviar ? abreviarNombre(nombre, 26) : String(nombre).trim()
+}
+
+function formatearParejaXml(p1, p2, abreviar = true) {
+  if (abreviar) return formatearParParticipantes(p1, p2, 28)
+  const n1 = String(p1 || '').trim()
+  const n2 = String(p2 || '').trim()
+  if (n1 && n2) return `${n1} / ${n2}`
+  return n1 || n2 || ' / '
+}
+
+/**
+ * Decodifica Base64 (con o sin prefijo data URL) a Uint8Array en navegador o Node.
+ */
+export function base64ToUint8Array(base64 = '') {
+  const clean = String(base64 || '').replace(/^data:[^;]+;base64,/, '').trim()
+  if (!clean) return new Uint8Array(0)
+  if (typeof atob === 'function') {
+    const bin = atob(clean)
+    const arr = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i)
+    return arr
+  }
+  return globalThis.Buffer ? new Uint8Array(globalThis.Buffer.from(clean, 'base64')) : new Uint8Array(0)
+}
+
+/**
+ * Calcula dimensiones proporcionales en EMU (1 in = 914400 EMU) para OpenXML DrawingML.
+ */
+export function calcularDimensionesEmu(width = 800, height = 450, estilo = 'banner') {
+  const w = Math.max(1, Number(width) || 800)
+  const h = Math.max(1, Number(height) || 450)
+  const maxW = estilo === 'lateral' ? 1900000 : 5800000
+  const maxH = estilo === 'lateral' ? 1100000 : 1350000
+  const scale = Math.min(maxW / w, maxH / h)
+  return {
+    cx: Math.max(91440, Math.round(w * scale)),
+    cy: Math.max(91440, Math.round(h * scale)),
+  }
+}
 
 /**
  * Escapa caracteres especiales para texto válido en OpenXML.
@@ -159,8 +207,14 @@ function generarFilaEspaciador(valDxa = 144) {
 /**
  * Fila de encabezado de semana: Fecha de la reunión + Capítulos bíblicos a la izquierda y Presidente a la derecha.
  */
-function generarFilaFechaPresidente(fechaTexto, capituloTexto, presidente, esDesplazada = false) {
-  const presAbreviado = abreviarNombre(presidente, 26)
+function generarFilaFechaPresidente(
+  fechaTexto,
+  capituloTexto,
+  presidente,
+  esDesplazada = false,
+  abreviarNombres = true
+) {
+  const presAbreviado = formatearNombreXml(presidente, abreviarNombres)
   const fechaEsc = xmlEscape(fechaTexto)
   const capEsc = xmlEscape(capituloTexto)
   const presEsc = xmlEscape(presAbreviado)
@@ -222,9 +276,15 @@ function generarFilaFechaPresidente(fechaTexto, capituloTexto, presidente, esDes
 /**
  * Fila de Canción + Oración (apertura o cierre).
  */
-function generarFilaCancionOracion(hora, numCancion, oracionista, colorHex) {
-  const oracionAbreviada = abreviarNombre(oracionista, 26)
-  const horaEsc = xmlEscape(hora)
+function generarFilaCancionOracion(
+  hora,
+  numCancion,
+  oracionista,
+  colorHex,
+  { mostrarHorarios = true, abreviarNombres = true } = {}
+) {
+  const oracionAbreviada = formatearNombreXml(oracionista, abreviarNombres)
+  const horaEsc = xmlEscape(mostrarHorarios ? hora : '')
   const cancionEsc = xmlEscape(numCancion || '')
   const oracionEsc = xmlEscape(oracionAbreviada)
 
@@ -291,8 +351,8 @@ function generarFilaCancionOracion(hora, numCancion, oracionista, colorHex) {
 /**
  * Fila de Palabras de introducción o conclusión de 1 o 3 minutos.
  */
-function generarFilaPalabrasPunto(hora, texto, colorHex) {
-  const horaEsc = xmlEscape(hora)
+function generarFilaPalabrasPunto(hora, texto, colorHex, { mostrarHorarios = true } = {}) {
+  const horaEsc = xmlEscape(mostrarHorarios ? hora : '')
   const textoEsc = xmlEscape(texto)
 
   return `<w:tr>
@@ -409,8 +469,40 @@ function generarFilaBannerSeccion(titulo, colorHex, auditorio = true) {
 }
 
 /**
+ * Construye párrafos `<w:p>` de detalle para densidad Media/Densa en Word XML.
+ */
+function generarParrafosDetalleXml(densidad, referencia, descripcion) {
+  if (!densidad || densidad === 'baja') return ''
+
+  let lineas = []
+  if (densidad === 'media') {
+    const txt = String(referencia || '').trim()
+    if (txt) lineas = [txt]
+  } else {
+    const fuente = String(descripcion || referencia || '').trim()
+    if (fuente) {
+      lineas = fuente.split('\n').map(l => l.trim()).filter(Boolean)
+    }
+  }
+
+  if (lineas.length === 0) return ''
+  return lineas
+    .map(
+      linea => `<w:p>
+      <w:pPr><w:spacing w:before="20" w:after="20" w:line="220" w:lineRule="auto"/></w:pPr>
+      <w:r>
+        <w:rPr><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>
+        <w:t>${xmlEscape(linea)}</w:t>
+      </w:r>
+    </w:p>`
+    )
+    .join('\n')
+}
+
+/**
  * Fila dinámica de parte (Tesoros, SMT, VC, EBC):
- * Contiene hora calculada, número correlativo, título, duración, etiqueta de rol y nombre(s).
+ * Contiene hora calculada, número correlativo, título, duración, etiqueta de rol, nombre(s)
+ * y detalle opcional según densidad.
  */
 function generarFilaParteDinamica({
   hora,
@@ -420,8 +512,13 @@ function generarFilaParteDinamica({
   rolLabel,
   participanteTexto,
   esPareja = false,
+  mostrarHorarios = true,
+  mostrarDuraciones = true,
+  densidad = 'baja',
+  referencia = '',
+  descripcion = '',
 }) {
-  const horaEsc = xmlEscape(hora)
+  const horaEsc = xmlEscape(mostrarHorarios ? hora : '')
   const numEsc = xmlEscape(numero)
   const titEsc = xmlEscape(titulo)
   const durEsc = xmlEscape(duracionTexto)
@@ -431,12 +528,21 @@ function generarFilaParteDinamica({
   // Para parejas de participantes (Estudiante/Ayudante o Conductor/Lector) usamos 10.5 pt (w:val="21")
   // para garantizar que los nombres no se dividan en dos renglones.
   const szVal = esPareja ? '21' : '23'
+  const durRunXml =
+    mostrarDuraciones && duracionTexto
+      ? `<w:r>
+        <w:rPr><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:t>(${durEsc})</w:t>
+      </w:r>`
+      : ''
+  const detalleXml = generarParrafosDetalleXml(densidad, referencia, descripcion)
+  const vAlign = detalleXml ? 'top' : 'center'
 
   return `<w:tr>
   <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
   <w:trPr><w:cantSplit/><w:trHeight w:val="288"/></w:trPr>
   <w:tc>
-    <w:tcPr><w:tcW w:w="632" w:type="dxa"/><w:gridSpan w:val="2"/><w:vAlign w:val="center"/></w:tcPr>
+    <w:tcPr><w:tcW w:w="632" w:type="dxa"/><w:gridSpan w:val="2"/><w:vAlign w:val="${vAlign}"/></w:tcPr>
     <w:p>
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
@@ -449,21 +555,19 @@ function generarFilaParteDinamica({
     </w:p>
   </w:tc>
   <w:tc>
-    <w:tcPr><w:tcW w:w="4303" w:type="dxa"/><w:gridSpan w:val="2"/><w:vAlign w:val="center"/></w:tcPr>
+    <w:tcPr><w:tcW w:w="4303" w:type="dxa"/><w:gridSpan w:val="2"/><w:vAlign w:val="${vAlign}"/></w:tcPr>
     <w:p>
       <w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>
       <w:r>
         <w:rPr><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>
-        <w:t xml:space="preserve">${numEsc}. ${titEsc} </w:t>
+        <w:t xml:space="preserve">${numEsc}. ${titEsc}${durRunXml ? ' ' : ''}</w:t>
       </w:r>
-      <w:r>
-        <w:rPr><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
-        <w:t>(${durEsc})</w:t>
-      </w:r>
+      ${durRunXml}
     </w:p>
+    ${detalleXml}
   </w:tc>
   <w:tc>
-    <w:tcPr><w:tcW w:w="1684" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
+    <w:tcPr><w:tcW w:w="1684" w:type="dxa"/><w:vAlign w:val="${vAlign}"/></w:tcPr>
     <w:p>
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
@@ -477,7 +581,7 @@ function generarFilaParteDinamica({
     </w:p>
   </w:tc>
   <w:tc>
-    <w:tcPr><w:tcW w:w="3341" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
+    <w:tcPr><w:tcW w:w="3341" w:type="dxa"/><w:vAlign w:val="${vAlign}"/></w:tcPr>
     <w:p>
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
@@ -495,8 +599,8 @@ function generarFilaParteDinamica({
 /**
  * Fila de Canción intermedia de Vida Cristiana (solo hora y número de canción).
  */
-function generarFilaCancionVC(hora, numCancion) {
-  const horaEsc = xmlEscape(hora)
+function generarFilaCancionVC(hora, numCancion, colorVcHex = COLOR_VC, { mostrarHorarios = true } = {}) {
+  const horaEsc = xmlEscape(mostrarHorarios ? hora : '')
   const cancionEsc = xmlEscape(numCancion || '')
 
   return `<w:tr>
@@ -520,7 +624,7 @@ function generarFilaCancionVC(hora, numCancion) {
     <w:p>
       <w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>
       <w:r>
-        <w:rPr><w:color w:val="${COLOR_VC}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:color w:val="${colorVcHex}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
         <w:t xml:space="preserve">● </w:t>
       </w:r>
       <w:r>
@@ -532,6 +636,106 @@ function generarFilaCancionVC(hora, numCancion) {
   <w:tc>
     <w:tcPr><w:tcW w:w="5025" w:type="dxa"/><w:gridSpan w:val="2"/><w:vAlign w:val="center"/></w:tcPr>
     <w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:p>
+  </w:tc>
+</w:tr>`
+}
+
+/**
+ * Genera el bloque `<w:drawing>` OpenXML incrustado en una fila `<w:tr>` para la ilustración EPUB.
+ */
+function generarFilaImagenXml({ rId, imagen, estilo = 'banner', docPrId = 100 }) {
+  if (!rId || !imagen) return ''
+  const { cx, cy } = calcularDimensionesEmu(imagen.width, imagen.height, estilo)
+  const nombreEsc = xmlEscape(imagen.filename || `ilustracion_${docPrId}.jpg`)
+  const pie = String(imagen.caption || imagen.alt || '').trim()
+
+  const drawingXml = `<w:r>
+    <w:rPr><w:noProof/></w:rPr>
+    <w:drawing>
+      <wp:inline distT="0" distB="0" distL="0" distR="0">
+        <wp:extent cx="${cx}" cy="${cy}"/>
+        <wp:effectExtent l="0" t="0" r="0" b="0"/>
+        <wp:docPr id="${docPrId}" name="${nombreEsc}"/>
+        <wp:cNvGraphicFramePr>
+          <a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/>
+        </wp:cNvGraphicFramePr>
+        <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+          <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+            <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+              <pic:nvPicPr>
+                <pic:cNvPr id="${docPrId}" name="${nombreEsc}"/>
+                <pic:cNvPicPr/>
+              </pic:nvPicPr>
+              <pic:blipFill>
+                <a:blip r:embed="${rId}"/>
+                <a:stretch><a:fillRect/></a:stretch>
+              </pic:blipFill>
+              <pic:spPr>
+                <a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>
+                <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+              </pic:spPr>
+            </pic:pic>
+          </a:graphicData>
+        </a:graphic>
+      </wp:inline>
+    </w:drawing>
+  </w:r>`
+
+  if (estilo === 'lateral') {
+    return `<w:tr>
+  <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
+  <w:trPr><w:cantSplit/></w:trPr>
+  <w:tc>
+    <w:tcPr><w:tcW w:w="3225" w:type="dxa"/><w:gridSpan w:val="3"/><w:vAlign w:val="center"/></w:tcPr>
+    <w:p>
+      <w:pPr><w:spacing w:before="40" w:after="40" w:line="240" w:lineRule="auto"/></w:pPr>
+      ${drawingXml}
+    </w:p>
+  </w:tc>
+  <w:tc>
+    <w:tcPr><w:tcW w:w="6735" w:type="dxa"/><w:gridSpan w:val="3"/><w:vAlign w:val="center"/></w:tcPr>
+    <w:p>
+      <w:pPr><w:spacing w:before="20" w:after="20" w:line="220" w:lineRule="auto"/></w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:t>ILUSTRACIÓN DEL PROGRAMA</w:t>
+      </w:r>
+    </w:p>
+    ${
+      pie
+        ? `<w:p>
+      <w:pPr><w:spacing w:before="0" w:after="40" w:line="220" w:lineRule="auto"/></w:pPr>
+      <w:r>
+        <w:rPr><w:i/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>
+        <w:t>${xmlEscape(pie)}</w:t>
+      </w:r>
+    </w:p>`
+        : ''
+    }
+  </w:tc>
+</w:tr>`
+  }
+
+  return `<w:tr>
+  <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
+  <w:trPr><w:cantSplit/></w:trPr>
+  <w:tc>
+    <w:tcPr><w:tcW w:w="9960" w:type="dxa"/><w:gridSpan w:val="6"/><w:vAlign w:val="center"/></w:tcPr>
+    <w:p>
+      <w:pPr><w:spacing w:before="40" w:after="${pie ? '20' : '60'}" w:line="240" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr>
+      ${drawingXml}
+    </w:p>
+    ${
+      pie
+        ? `<w:p>
+      <w:pPr><w:spacing w:before="0" w:after="60" w:line="220" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr>
+      <w:r>
+        <w:rPr><w:i/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:t>${xmlEscape(pie)}</w:t>
+      </w:r>
+    </w:p>`
+        : ''
+    }
   </w:tc>
 </w:tr>`
 }
@@ -601,10 +805,19 @@ function generarFilasAvisoOficial(semana, fechaTexto, capituloTexto) {
  * - Omisión de filas vacías
  * - Numeración correlativa automática (4, 5, 6, 7, 8...)
  * - Horarios y duraciones reales calculados
- * - Abreviación inteligente de nombres
+ * - Abreviación inteligente de nombres y opciones de plantilla S-140
  */
-export function generarFilasSemanaXml(semana, config = null) {
+export function generarFilasSemanaXml(
+  semana,
+  config = null,
+  plantilla = null,
+  opcionesXml = {}
+) {
   if (!semana) return ''
+
+  const tpl = normalizarPlantillaS140(plantilla || config?.s140Plantilla)
+  const colores = resolverColoresPlantilla(tpl)
+  const { mostrarHorarios, mostrarDuraciones, abreviarNombres, densidad } = tpl
 
   const fechaTexto = semana.fecha_reunion ||
     (semana.fecha_inicio
@@ -632,24 +845,53 @@ export function generarFilasSemanaXml(semana, config = null) {
 
   // Fila 1: Fecha de reunión + Capítulos + Presidente
   filas.push(
-    generarFilaFechaPresidente(fechaTexto, capituloTexto, semana.presidente, semana.esDesplazada)
+    generarFilaFechaPresidente(
+      fechaTexto,
+      capituloTexto,
+      semana.presidente,
+      semana.esDesplazada,
+      abreviarNombres
+    )
   )
+
+  // Ilustración semanal EPUB (si aplica y se incrustó relación de imagen)
+  if (tpl.mostrarImagenesEpub && opcionesXml?.imageRId && semana.imagen) {
+    filas.push(
+      generarFilaImagenXml({
+        rId: opcionesXml.imageRId,
+        imagen: semana.imagen,
+        estilo: tpl.estiloImagenEpub,
+        docPrId: opcionesXml.docPrId || 100,
+      })
+    )
+  }
 
   // Apertura: Canción y Oración
   filas.push(
-    generarFilaCancionOracion(horarios.apertura.cancion, semana.can_ap, semana.oracion_ap, COLOR_TB)
+    generarFilaCancionOracion(
+      horarios.apertura.cancion,
+      semana.can_ap,
+      semana.oracion_ap,
+      colores.tbHex,
+      { mostrarHorarios, abreviarNombres }
+    )
   )
 
   // Palabras de introducción
   filas.push(
-    generarFilaPalabrasPunto(horarios.apertura.intro, 'Palabras de introducción (1 min.)', COLOR_TB)
+    generarFilaPalabrasPunto(
+      horarios.apertura.intro,
+      mostrarDuraciones ? 'Palabras de introducción (1 min.)' : 'Palabras de introducción',
+      colores.tbHex,
+      { mostrarHorarios }
+    )
   )
 
   // Espaciador fino
   filas.push(generarFilaEspaciador(144))
 
   // ── SECCIÓN 1: TESOROS DE LA BIBLIA ──
-  filas.push(generarFilaBannerSeccion('TESOROS DE LA BIBLIA', COLOR_TB, true))
+  filas.push(generarFilaBannerSeccion('TESOROS DE LA BIBLIA', colores.tbHex, true))
 
   filas.push(
     generarFilaParteDinamica({
@@ -658,8 +900,13 @@ export function generarFilasSemanaXml(semana, config = null) {
       titulo: semana.tb_titulo || 'Discurso de Tesoros',
       duracionTexto: '10 mins.',
       rolLabel: 'Conductor',
-      participanteTexto: abreviarNombre(semana.tb_cond, 26),
+      participanteTexto: formatearNombreXml(semana.tb_cond, abreviarNombres),
       esPareja: false,
+      mostrarHorarios,
+      mostrarDuraciones,
+      densidad,
+      referencia: semana.tb_ref,
+      descripcion: semana.tb_desc,
     })
   )
 
@@ -670,8 +917,13 @@ export function generarFilasSemanaXml(semana, config = null) {
       titulo: 'Busquemos perlas escondidas',
       duracionTexto: '10 mins.',
       rolLabel: 'Conductor',
-      participanteTexto: abreviarNombre(semana.pe_cond, 26),
+      participanteTexto: formatearNombreXml(semana.pe_cond, abreviarNombres),
       esPareja: false,
+      mostrarHorarios,
+      mostrarDuraciones,
+      densidad,
+      referencia: semana.pe_ref,
+      descripcion: semana.pe_desc,
     })
   )
 
@@ -682,15 +934,20 @@ export function generarFilasSemanaXml(semana, config = null) {
       titulo: 'Lectura de la Biblia',
       duracionTexto: '4 mins.',
       rolLabel: 'Estudiante',
-      participanteTexto: abreviarNombre(semana.lb_est, 26),
+      participanteTexto: formatearNombreXml(semana.lb_est, abreviarNombres),
       esPareja: false,
+      mostrarHorarios,
+      mostrarDuraciones,
+      densidad,
+      referencia: semana.lb_ref,
+      descripcion: semana.lb_desc,
     })
   )
 
   filas.push(generarFilaEspaciador(144))
 
   // ── SECCIÓN 2: SEAMOS MEJORES MAESTROS ──
-  filas.push(generarFilaBannerSeccion('SEAMOS MEJORES MAESTROS', COLOR_SMT, true))
+  filas.push(generarFilaBannerSeccion('SEAMOS MEJORES MAESTROS', colores.smtHex, true))
 
   smtPartes.forEach((p, idx) => {
     const num = numeroCorrelativo++
@@ -698,11 +955,11 @@ export function generarFilasSemanaXml(semana, config = null) {
     const duracionLabel = p.duracion_min ? `${p.duracion_min} mins.` : 'X mins.'
     const tieneAyudante = Boolean(p.ayu && String(p.ayu).trim() !== '')
 
-    let participanteTexto = ''
+    let participanteTexto
     if (tieneAyudante) {
-      participanteTexto = formatearParParticipantes(p.est, p.ayu, 28)
+      participanteTexto = formatearParejaXml(p.est, p.ayu, abreviarNombres)
     } else if (p.est) {
-      participanteTexto = abreviarNombre(p.est, 26)
+      participanteTexto = formatearNombreXml(p.est, abreviarNombres)
     } else {
       participanteTexto = ' / '
     }
@@ -718,6 +975,11 @@ export function generarFilasSemanaXml(semana, config = null) {
         rolLabel,
         participanteTexto,
         esPareja: tieneAyudante,
+        mostrarHorarios,
+        mostrarDuraciones,
+        densidad,
+        referencia: p.referencia,
+        descripcion: p.descripcion,
       })
     )
   })
@@ -725,10 +987,12 @@ export function generarFilasSemanaXml(semana, config = null) {
   filas.push(generarFilaEspaciador(144))
 
   // ── SECCIÓN 3: NUESTRA VIDA CRISTIANA ──
-  filas.push(generarFilaBannerSeccion('NUESTRA VIDA CRISTIANA', COLOR_VC, false))
+  filas.push(generarFilaBannerSeccion('NUESTRA VIDA CRISTIANA', colores.vcHex, false))
 
   // Canción de Vida Cristiana
-  filas.push(generarFilaCancionVC(horarios.vc.cancion, semana.can_vc))
+  filas.push(
+    generarFilaCancionVC(horarios.vc.cancion, semana.can_vc, colores.vcHex, { mostrarHorarios })
+  )
 
   vcPartes.forEach((v, idx) => {
     const num = numeroCorrelativo++
@@ -742,8 +1006,13 @@ export function generarFilasSemanaXml(semana, config = null) {
         titulo: v.titulo,
         duracionTexto: duracionLabel,
         rolLabel: 'Conductor',
-        participanteTexto: abreviarNombre(v.cond, 26),
+        participanteTexto: formatearNombreXml(v.cond, abreviarNombres),
         esPareja: false,
+        mostrarHorarios,
+        mostrarDuraciones,
+        densidad,
+        referencia: v.referencia,
+        descripcion: v.descripcion,
       })
     )
   })
@@ -760,15 +1029,21 @@ export function generarFilasSemanaXml(semana, config = null) {
         titulo: 'Discurso de servicio',
         duracionTexto: '30 mins.',
         rolLabel: 'Discursante',
-        participanteTexto: abreviarNombre(semana.ebc_cond || 'Superintendente de Circuito', 26),
+        participanteTexto: formatearNombreXml(
+          semana.ebc_cond || 'Superintendente de Circuito',
+          abreviarNombres
+        ),
         esPareja: false,
+        mostrarHorarios,
+        mostrarDuraciones,
+        densidad: 'baja',
       })
     )
   } else {
     const tieneLector = Boolean(semana.ebc_lect && String(semana.ebc_lect).trim() !== '')
-    let ebcPartTexto = ''
+    let ebcPartTexto
     if (semana.ebc_cond || semana.ebc_lect) {
-      ebcPartTexto = formatearParParticipantes(semana.ebc_cond, semana.ebc_lect, 28)
+      ebcPartTexto = formatearParejaXml(semana.ebc_cond, semana.ebc_lect, abreviarNombres)
     } else {
       ebcPartTexto = ' / '
     }
@@ -782,18 +1057,34 @@ export function generarFilasSemanaXml(semana, config = null) {
         rolLabel: 'Conductor/Lector',
         participanteTexto: ebcPartTexto,
         esPareja: tieneLector,
+        mostrarHorarios,
+        mostrarDuraciones,
+        densidad,
+        referencia: semana.ebc_ref,
+        descripcion: semana.ebc_desc,
       })
     )
   }
 
   // Palabras de conclusión
   filas.push(
-    generarFilaPalabrasPunto(horarios.cierre.conclu, 'Palabras de conclusión (3 min.)', COLOR_VC)
+    generarFilaPalabrasPunto(
+      horarios.cierre.conclu,
+      mostrarDuraciones ? 'Palabras de conclusión (3 min.)' : 'Palabras de conclusión',
+      colores.vcHex,
+      { mostrarHorarios }
+    )
   )
 
   // Canción de cierre y oración final
   filas.push(
-    generarFilaCancionOracion(horarios.cierre.cancion, semana.can_ci, semana.oracion_ci, COLOR_VC)
+    generarFilaCancionOracion(
+      horarios.cierre.cancion,
+      semana.can_ci,
+      semana.oracion_ci,
+      colores.vcHex,
+      { mostrarHorarios, abreviarNombres }
+    )
   )
 
   return filas.join('\n')
@@ -801,9 +1092,15 @@ export function generarFilasSemanaXml(semana, config = null) {
 
 /**
  * Construye el OpenXML completo para el cuerpo de `word/document.xml`.
- * Agrupa las semanas en pares de 2 por hoja Letter con salto forzado `<w:pageBreakBefore/>`.
+ * Agrupa las semanas en bloques de 1 o 2 por hoja Letter según la plantilla.
  */
-export function generarDocumentoXml(semanas = [], congregacion = '', config = null) {
+export function generarDocumentoXml(
+  semanas = [],
+  congregacion = '',
+  config = null,
+  plantilla = null,
+  opcionesXml = {}
+) {
   if (!semanas || semanas.length === 0) {
     return `<w:tbl>
   <w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>
@@ -812,14 +1109,18 @@ export function generarDocumentoXml(semanas = [], congregacion = '', config = nu
 </w:tbl>`
   }
 
+  const tpl = normalizarPlantillaS140(plantilla || config?.s140Plantilla)
+  const porPagina = resolverSemanasPorPagina(tpl)
+  const imageRelsMap = opcionesXml?.imageRelsMap || new Map()
+
   const paginas = []
-  for (let i = 0; i < semanas.length; i += 2) {
-    paginas.push([semanas[i], semanas[i + 1] || null])
+  for (let i = 0; i < semanas.length; i += porPagina) {
+    paginas.push(semanas.slice(i, i + porPagina))
   }
 
   const bloquesXml = []
 
-  paginas.forEach(([semana1, semana2], idx) => {
+  paginas.forEach((semanasPagina, idx) => {
     const esPrimeraPagina = idx === 0
 
     // Si no es la primera página, forzamos un salto de página duro antes de la siguiente hoja
@@ -836,14 +1137,29 @@ export function generarDocumentoXml(semanas = [], congregacion = '', config = nu
     filasTabla.push(generarFilaEncabezadoPagina(congregacion))
     filasTabla.push(generarFilaEspaciador(144))
 
+    const idxGlobal1 = idx * porPagina
+    const semana1 = semanasPagina[0]
+    const semana2 = porPagina === 2 ? semanasPagina[1] : null
+
     // 2. Primera semana de la página
-    filasTabla.push(generarFilasSemanaXml(semana1, config))
+    filasTabla.push(
+      generarFilasSemanaXml(semana1, config, tpl, {
+        imageRId: imageRelsMap.get(idxGlobal1) || null,
+        docPrId: 100 + idxGlobal1,
+      })
+    )
 
     // 3. Segunda semana de la página (si existe)
     if (semana2) {
+      const idxGlobal2 = idxGlobal1 + 1
       // Espaciador entre las dos semanas de la misma página (360 dxa = 18 pt)
       filasTabla.push(generarFilaEspaciador(360))
-      filasTabla.push(generarFilasSemanaXml(semana2, config))
+      filasTabla.push(
+        generarFilasSemanaXml(semana2, config, tpl, {
+          imageRId: imageRelsMap.get(idxGlobal2) || null,
+          docPrId: 100 + idxGlobal2,
+        })
+      )
     }
 
     const tablaXml = `<w:tbl>
@@ -871,11 +1187,105 @@ export function generarDocumentoXml(semanas = [], congregacion = '', config = nu
   return bloquesXml.join('\n')
 }
 
+function registrarTiposContenidoImagen(zip, extensionesUsadas) {
+  if (!extensionesUsadas || extensionesUsadas.size === 0) return
+  const ctFile = zip.file('[Content_Types].xml')
+  if (!ctFile) return
+  let ctXml = ctFile.asText()
+
+  const mimeMap = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    gif: 'image/gif',
+  }
+
+  for (const ext of extensionesUsadas) {
+    const mime = mimeMap[ext]
+    if (!mime) continue
+    const extRegex = new RegExp(`<Default[^>]*Extension=["']${ext}["']`, 'i')
+    if (!extRegex.test(ctXml)) {
+      ctXml = ctXml.replace(
+        '</Types>',
+        `<Default Extension="${ext}" ContentType="${mime}"/></Types>`
+      )
+    }
+  }
+  zip.file('[Content_Types].xml', ctXml)
+}
+
+function insertarImagenesEnZip(zip, semanas = [], tpl) {
+  const imageRelsMap = new Map()
+  if (!tpl?.mostrarImagenesEpub || !Array.isArray(semanas) || semanas.length === 0) {
+    return imageRelsMap
+  }
+
+  const relsPath = 'word/_rels/document.xml.rels'
+  const relsFile = zip.file(relsPath)
+  if (!relsFile) return imageRelsMap
+
+  let relsXml = relsFile.asText()
+  const existingIds = Array.from(relsXml.matchAll(/Id="rId(\d+)"/g)).map(m => parseInt(m[1], 10))
+  let nextId = existingIds.length > 0 ? Math.max(...existingIds) + 1 : 20
+
+  const extensionesUsadas = new Set()
+  const nuevasRelaciones = []
+
+  semanas.forEach((sem, idx) => {
+    if (!sem || sem.esAsamblea || sem.esCancelada) return
+    const img = sem.imagen
+    const base64Fuente = img?.base64 || img?.dataUrl
+    if (!base64Fuente) return
+
+    const bytes = base64ToUint8Array(base64Fuente)
+    if (!bytes || bytes.length === 0) return
+
+    const extFromMime =
+      img?.mimeType === 'image/png'
+        ? 'png'
+        : img?.mimeType === 'image/webp'
+        ? 'webp'
+        : img?.mimeType === 'image/gif'
+        ? 'gif'
+        : 'jpg'
+    const extFromName = (img?.filename?.split('.').pop() || '').toLowerCase()
+    const ext = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(extFromName)
+      ? extFromName
+      : extFromMime
+
+    const mediaRelTarget = `media/s140_week_${idx + 1}.${ext}`
+    zip.file(`word/${mediaRelTarget}`, bytes)
+    extensionesUsadas.add(ext)
+
+    const rId = `rId${nextId++}`
+    imageRelsMap.set(idx, rId)
+    nuevasRelaciones.push(
+      `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${mediaRelTarget}"/>`
+    )
+  })
+
+  if (nuevasRelaciones.length > 0) {
+    relsXml = relsXml.replace('</Relationships>', `${nuevasRelaciones.join('')}</Relationships>`)
+    zip.file(relsPath, relsXml)
+    registrarTiposContenidoImagen(zip, extensionesUsadas)
+  }
+
+  return imageRelsMap
+}
+
 /**
  * Inyecta el XML generado dentro del archivo base ZIP (`S-140_plantilla.docx`),
  * conservando márgenes Letter, estilos, encabezados/pies institucionales y fuentes.
  */
-export function crearDocxNativo({ PizZip, templateArrayBuffer, congregacion, semanas, config = null }) {
+export function crearDocxNativo({
+  PizZip,
+  templateArrayBuffer,
+  congregacion,
+  semanas,
+  config = null,
+  plantilla = null,
+}) {
   const zip = new PizZip(templateArrayBuffer)
   const origXml = zip.file('word/document.xml')?.asText()
 
@@ -888,11 +1298,27 @@ export function crearDocxNativo({ PizZip, templateArrayBuffer, congregacion, sem
     throw new Error('Estructura de documento Word inválida (sin <w:body>)')
   }
 
+  const tpl = normalizarPlantillaS140(plantilla || config?.s140Plantilla)
+  const imageRelsMap = insertarImagenesEnZip(zip, semanas, tpl)
+
+  // Ocultar código de pie oficial S-140-S si el usuario lo desactivó
+  if (!tpl.mostrarPieOficial) {
+    ;['word/footer1.xml', 'word/footer2.xml', 'word/footer3.xml'].forEach(fPath => {
+      const f = zip.file(fPath)
+      if (f) {
+        const cleaned = f.asText().replace(/<w:t\b[^>]*>[^<]*<\/w:t>/g, '<w:t></w:t>')
+        zip.file(fPath, cleaned)
+      }
+    })
+  }
+
   const prefix = origXml.slice(0, bodyStartIdx + '<w:body>'.length)
   const sectPrMatch = origXml.match(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/)
   const sectPr = sectPrMatch ? sectPrMatch[0] : ''
 
-  const cuerpoDinamicoXml = generarDocumentoXml(semanas, congregacion, config)
+  const cuerpoDinamicoXml = generarDocumentoXml(semanas, congregacion, config, tpl, {
+    imageRelsMap,
+  })
   const nuevoDocumentXml = `${prefix}${cuerpoDinamicoXml}${sectPr}</w:body></w:document>`
 
   zip.file('word/document.xml', nuevoDocumentXml)

@@ -1,0 +1,127 @@
+import { describe, it, expect } from 'vitest'
+import { renderToString } from 'react-dom/server'
+import S140Vista from './S140Vista'
+
+const pngDataUrl =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+
+const semanasBase = [
+  {
+    id: 'sem-1',
+    fecha_inicio: '2026-11-02',
+    fecha_fin: '2026-11-08',
+    capitulo_biblico: 'JEREMÍAS 49, 50',
+    presidente: 'Juan Pérez González',
+    can_ap: '145',
+    oracion_ap: 'Juan Pérez González',
+    tb_titulo: 'La justicia divina',
+    tb_cond: 'Pedro López Méndez',
+    tb_ref: 'Referencia TB corta',
+    tb_desc: 'Descripción completa TB línea 1\nDescripción completa TB línea 2',
+    pe_cond: 'Carlos Ruiz Díaz',
+    lb_est: 'Mario García Luna',
+    smt: [
+      {
+        titulo: 'Empecemos conversaciones',
+        est: 'Ana Torres',
+        ayu: 'María Soto',
+        duracion_min: 3,
+        referencia: 'DE CASA EN CASA (lmd lección 2)',
+        descripcion: 'Interacción completa línea 1\nInteracción completa línea 2',
+      },
+    ],
+    can_vc: '100',
+    vc: [
+      {
+        titulo: 'Cómo aplicar los principios',
+        cond: 'Roberto Mora',
+        duracion_min: 15,
+      },
+    ],
+    ebc_cond: 'Andrés Vega Cruz',
+    ebc_lect: 'Tomás Ríos Ramos',
+    can_ci: '60',
+    oracion_ci: 'Felipe Castro Morales',
+    imagen: {
+      dataUrl: pngDataUrl,
+      caption: 'Ilustración de prueba semanal',
+      alt: 'Alt imagen',
+    },
+  },
+  {
+    id: 'sem-2',
+    fecha_inicio: '2026-11-09',
+    fecha_fin: '2026-11-15',
+    capitulo_biblico: 'JEREMÍAS 51',
+    presidente: 'Carlos Ruiz',
+    can_ap: '10',
+    oracion_ap: 'Carlos Ruiz',
+    tb_titulo: 'Tema semana 2',
+    tb_cond: 'Pedro López',
+    pe_cond: 'Roberto Mora',
+    lb_est: 'Mario García',
+    smt: [],
+    can_vc: '20',
+    vc: [],
+    ebc_cond: 'Andrés Vega',
+    ebc_lect: 'Tomás Ríos',
+    can_ci: '30',
+    oracion_ci: 'Felipe Castro',
+  },
+]
+
+describe('S140Vista — Opciones de plantilla', () => {
+  it('renderiza paleta clásica (#5C5D5F, #C18626, #942926) sin errores y con densidad Baja por defecto', () => {
+    const html = renderToString(
+      <S140Vista
+        semanas={semanasBase}
+        nombreCongregacion="Congregación Prueba"
+        plantilla={{ paletaId: 'clasico', densidad: 'baja' }}
+      />
+    )
+
+    expect(html).toContain('#5C5D5F')
+    expect(html).toContain('#C18626')
+    expect(html).toContain('#942926')
+    expect(html).toContain('S-140-S 11/23')
+    expect(html).not.toContain('Referencia TB corta')
+    expect(html).not.toContain('Ilustración de prueba semanal')
+  })
+
+  it('muestra referencias en densidad Media e indicaciones completas + imagen en densidad Densa', () => {
+    const htmlMedia = renderToString(
+      <S140Vista
+        semanas={semanasBase}
+        nombreCongregacion="Congregación Prueba"
+        plantilla={{ densidad: 'media', mostrarImagenesEpub: true, estiloImagenEpub: 'lateral' }}
+      />
+    )
+    expect(htmlMedia).toContain('Referencia TB corta')
+    expect(htmlMedia).toContain('DE CASA EN CASA (lmd lección 2)')
+    expect(htmlMedia).toContain('Ilustración de prueba semanal')
+    expect(htmlMedia).not.toContain('Descripción completa TB línea 2')
+
+    const htmlDensa = renderToString(
+      <S140Vista
+        semanas={semanasBase}
+        nombreCongregacion="Congregación Prueba"
+        plantilla={{
+          densidad: 'densa',
+          mostrarImagenesEpub: true,
+          estiloImagenEpub: 'banner',
+          mostrarHorarios: false,
+          mostrarDuraciones: false,
+          mostrarPieOficial: false,
+          abreviarNombres: false,
+        }}
+      />
+    )
+    expect(htmlDensa).toContain('Descripción completa TB línea 1')
+    expect(htmlDensa).toContain('Descripción completa TB línea 2')
+    expect(htmlDensa).toContain('Interacción completa línea 2')
+    expect(htmlDensa).toContain('Juan Pérez González')
+    expect(htmlDensa).not.toContain('(10 mins.)')
+    expect(htmlDensa).not.toContain('S-140-S 11/23')
+    expect(htmlDensa).toContain('s140-separador-pagina')
+  })
+})

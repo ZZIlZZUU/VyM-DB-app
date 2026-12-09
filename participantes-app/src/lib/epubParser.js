@@ -5,6 +5,274 @@
 
 import { calcularHorariosSMT, calcularHorariosVC } from './horarios'
 
+const MIME_POR_EXT = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+}
+
+/**
+ * Convierte un Uint8Array a Base64 de forma segura en navegador y Node/Vitest.
+ */
+export function uint8ArrayToBase64(bytes) {
+  if (!bytes || bytes.length === 0) return ''
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize)
+    binary += String.fromCharCode.apply(null, slice)
+  }
+  if (typeof btoa === 'function') {
+    return btoa(binary)
+  }
+  return globalThis.Buffer ? globalThis.Buffer.from(bytes).toString('base64') : ''
+}
+
+/**
+ * Lee las dimensiones reales (px) de imágenes PNG o JPEG directamente desde sus bytes.
+ */
+export function leerDimensionesImagen(bytes, mimeType = '') {
+  const fallback = { width: 800, height: 450 }
+  if (!bytes || bytes.length < 24) return fallback
+
+  // PNG: firma 89 50 4E 47, IHDR en bytes 16..23
+  if (
+    mimeType === 'image/png' ||
+    (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)
+  ) {
+    const width = (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19]
+    const height = (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23]
+    if (width > 0 && height > 0) return { width, height }
+  }
+
+  // JPEG: firma FF D8, buscar marcador SOF0..SOF2
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let i = 2
+    while (i + 8 < bytes.length) {
+      if (bytes[i] !== 0xff) {
+        i++
+        continue
+      }
+      const marker = bytes[i + 1]
+      if (marker === 0xff) {
+        i++
+        continue
+      }
+      // Marcadores sin longitud
+      if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+        i += 2
+        continue
+      }
+      // SOF0..SOF15 (excepto DHT=0xC4, JPG=0xC8, DAC=0xCC)
+      if (
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        marker !== 0xc4 &&
+        marker !== 0xc8 &&
+        marker !== 0xcc
+      ) {
+        const height = (bytes[i + 5] << 8) | bytes[i + 6]
+        const width = (bytes[i + 7] << 8) | bytes[i + 8]
+        if (width > 0 && height > 0) return { width, height }
+        break
+      }
+      const segLen = (bytes[i + 2] << 8) | bytes[i + 3]
+      if (segLen < 2) break
+      i += 2 + segLen
+    }
+  }
+
+  return fallback
+}
+
+/**
+ * Resuelve una ruta relativa dentro de un archivo ZIP a partir del archivo XHTML base.
+ */
+export function resolverRutaRelativaZip(baseFilePath = '', relHref = '') {
+  if (!relHref) return ''
+  const cleanRel = decodeURIComponent(String(relHref).split('#')[0].split('?')[0].trim())
+  if (!cleanRel) return ''
+  if (cleanRel.startsWith('/')) return cleanRel.slice(1)
+
+  const baseDir = baseFilePath.includes('/')
+    ? baseFilePath.substring(0, baseFilePath.lastIndexOf('/'))
+    : ''
+  const stack = baseDir ? baseDir.split('/').filter(Boolean) : []
+
+  for (const part of cleanRel.split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..') {
+      if (stack.length > 0) stack.pop()
+    } else {
+      stack.push(part)
+    }
+  }
+  return stack.join('/')
+}
+
+function limpiarTextoBloqueParte(raw) {
+  if (!raw) return ''
+  let t = String(raw)
+    .replace(/[\u00A0\u200B\uFEFF]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  t = t.replace(/^\(\d+\s*mins?\.?\)\s*/i, '').trim()
+  return t
+}
+
+/**
+ * Extrae los párrafos/viñetas descriptivos asociados a un encabezado de parte dentro del XHTML.
+ */
+export function extraerDetalleParte(heading) {
+  if (!heading) return []
+  const bloques = []
+  let el = heading.nextElementSibling
+
+  while (el) {
+    const tag = (el.tagName || '').toUpperCase()
+    if (/^H[1-6]$/.test(tag) || tag === 'HR') break
+    if (el.querySelector && el.querySelector('h1, h2, h3, h4, h5, h6')) break
+
+    if (tag === 'FIGURE' || tag === 'FIGCAPTION' || tag === 'IMG') {
+      el = el.nextElementSibling
+      continue
+    }
+
+    const nodos = el.querySelectorAll ? Array.from(el.querySelectorAll('p, li')) : []
+    if (nodos.length > 0) {
+      for (const nodo of nodos) {
+        if (nodo.closest && nodo.closest('figure, figcaption')) continue
+        if (nodo.tagName?.toUpperCase() === 'LI' && nodo.querySelector('p')) continue
+        const txt = limpiarTextoBloqueParte(nodo.textContent)
+        if (txt) {
+          const prefijo = nodo.tagName?.toUpperCase() === 'LI' ? '• ' : ''
+          bloques.push(`${prefijo}${txt}`)
+        }
+      }
+    } else {
+      const txt = limpiarTextoBloqueParte(el.textContent)
+      if (txt) bloques.push(txt)
+    }
+
+    el = el.nextElementSibling
+  }
+
+  return bloques
+}
+
+function truncarTexto(texto, maxLen = 170) {
+  if (!texto || texto.length <= maxLen) return texto
+  const corte = texto.slice(0, maxLen)
+  const ultimoEspacio = corte.lastIndexOf(' ')
+  return `${(ultimoEspacio > 40 ? corte.slice(0, ultimoEspacio) : corte).trim()}…`
+}
+
+/**
+ * Construye `referencia` (Densidad Media) y `descripcion` (Densidad Densa) a partir de los bloques.
+ */
+export function construirReferenciaYDescripcion(bloques = [], tipo = '') {
+  const limpios = (Array.isArray(bloques) ? bloques : []).filter(Boolean)
+  if (limpios.length === 0) {
+    return { descripcion: '', referencia: '' }
+  }
+
+  const descripcion = limpios.join('\n')
+  const primero = limpios[0].replace(/^•\s*/, '').trim()
+
+  // Buscar citas bibliográficas o referencias entre paréntesis en bloques posteriores si el primero no las incluye
+  const citasExtra = []
+  if (limpios.length > 1) {
+    const resto = limpios.slice(1).join(' ')
+    const matches = resto.match(/\([^()]{3,65}\)/g) || []
+    for (const m of matches) {
+      if (!primero.includes(m) && !citasExtra.includes(m)) {
+        citasExtra.push(m)
+      }
+      if (citasExtra.length >= 2) break
+    }
+  }
+
+  let referencia = primero
+  if (tipo && tipo.startsWith('SMT') && limpios.length > 1 && primero.length < 110) {
+    const segundo = limpios[1].replace(/^•\s*/, '').trim()
+    referencia = `${primero} ${segundo}`
+  }
+
+  if (citasExtra.length > 0 && !referencia.includes(citasExtra[0])) {
+    const sufijo = ` ${citasExtra.join(' ')}`
+    referencia = truncarTexto(referencia, Math.max(90, 175 - sufijo.length)) + sufijo
+  } else {
+    referencia = truncarTexto(referencia, 180)
+  }
+
+  return {
+    descripcion,
+    referencia: referencia.trim(),
+  }
+}
+
+/**
+ * Extrae la ilustración principal de la semana desde el archivo XHTML y el ZIP del EPUB.
+ */
+export function extraerImagenSemana(doc, zip, xhtmlPath = '') {
+  if (!doc || !zip?.files) return null
+
+  const candidatos = [
+    ...Array.from(doc.querySelectorAll('figure img')),
+    ...Array.from(doc.querySelectorAll('img')),
+  ]
+
+  const vistos = new Set()
+  for (const img of candidatos) {
+    const src = img.getAttribute('src') || ''
+    if (!src || vistos.has(src)) continue
+    vistos.add(src)
+
+    if (/(icon|logo|bullet|spacer|pixel)/i.test(src)) continue
+
+    const resolved = resolverRutaRelativaZip(xhtmlPath, src)
+    const ext = (resolved.split('.').pop() || '').toLowerCase()
+    const mimeType = MIME_POR_EXT[ext]
+    if (!mimeType) continue
+
+    let zipEntry = zip.files[resolved] || zip.files[src]
+    if (!zipEntry || zipEntry.dir) {
+      const basename = resolved.split('/').pop()
+      const matchKey = Object.keys(zip.files).find(
+        k => !zip.files[k].dir && (k.endsWith(`/${resolved}`) || (basename && k.endsWith(`/${basename}`)))
+      )
+      if (matchKey) zipEntry = zip.files[matchKey]
+    }
+    if (!zipEntry || zipEntry.dir) continue
+
+    const bytes = zipEntry.asUint8Array()
+    if (!bytes || bytes.length === 0) continue
+
+    const base64 = uint8ArrayToBase64(bytes)
+    if (!base64) continue
+
+    const { width, height } = leerDimensionesImagen(bytes, mimeType)
+    const figure = img.closest ? img.closest('figure') : null
+    const caption = figure?.querySelector('figcaption')?.textContent?.trim() || ''
+    const alt = img.getAttribute('alt')?.trim() || ''
+
+    return {
+      filename: resolved.split('/').pop() || `imagen.${ext}`,
+      mimeType,
+      base64,
+      dataUrl: `data:${mimeType};base64,${base64}`,
+      alt,
+      caption,
+      width,
+      height,
+    }
+  }
+
+  return null
+}
+
 // Horarios fijos de Tesoros (siempre iguales)
 const HORARIOS_TB = [
   { inicio: '19:05', fin: '19:15' }, // TB principal 10 min
@@ -69,10 +337,10 @@ const HORARIOS_TB = [
   }
   
   // Parser principal de un archivo xhtml de semana
-  function parsearSemana(xhtmlString, defaultYear) {
+  function parsearSemana(xhtmlString, defaultYear, context = null) {
     const parser = new DOMParser()
     const doc = parser.parseFromString(xhtmlString, 'text/html')
-  
+
     const result = {
       fechas_raw: '',
       fecha_inicio: null,
@@ -81,6 +349,7 @@ const HORARIOS_TB = [
       cancion_apertura: null,
       cancion_vc: null,
       cancion_cierre: null,
+      imagen: context?.zip ? extraerImagenSemana(doc, context.zip, context.fullPath) : null,
       partes: [],
     }
   
@@ -196,31 +465,45 @@ const HORARIOS_TB = [
       const info = inferirPartePorTexto(titulo, classes)
       if (!info) return
 
-      const parte = { titulo, duracion_min: duracion, seccion: info.seccion, tipo: info.tipo, requiere_ayudante: info.requiere_ayudante }
+      const bloquesDetalle = extraerDetalleParte(heading)
+      const { descripcion, referencia } = construirReferenciaYDescripcion(bloquesDetalle, info.tipo)
+
+      const parte = {
+        titulo,
+        duracion_min: duracion,
+        seccion: info.seccion,
+        tipo: info.tipo,
+        requiere_ayudante: info.requiere_ayudante,
+        descripcion,
+        referencia,
+      }
 
       if (info.seccion === 'TB') {
         partesTB.push(parte)
       } else if (info.seccion === 'SMT') {
         if (parte.tipo === 'EBC_CON') {
           partesVC.push({ ...parte, tipo: 'EBC_CON' })
-          partesVC.push({ ...parte, titulo: 'Lector — ' + titulo, duracion_min: null, tipo: 'LEBC', requiere_ayudante: false })
+          partesVC.push({ ...parte, titulo: 'Lector — ' + titulo, duracion_min: null, tipo: 'LEBC', requiere_ayudante: false, descripcion: '', referencia: '' })
         } else {
           if (partesSMT.length < 4) {
             const { tipo: tipoCorregido, requiere_ayudante: reqAyu } = inferirTipoParteSMT(
               parte.titulo,
               descTexto
             )
+            const detalleSMT = construirReferenciaYDescripcion(bloquesDetalle, tipoCorregido)
             partesSMT.push({
               ...parte,
               tipo: tipoCorregido,
               requiere_ayudante: reqAyu,
+              descripcion: detalleSMT.descripcion,
+              referencia: detalleSMT.referencia,
             })
           }
         }
       } else if (info.seccion === 'VC') {
         if (parte.tipo === 'EBC_CON') {
           partesVC.push({ ...parte, tipo: 'EBC_CON' })
-          partesVC.push({ ...parte, titulo: 'Lector — ' + titulo, duracion_min: null, tipo: 'LEBC', requiere_ayudante: false })
+          partesVC.push({ ...parte, titulo: 'Lector — ' + titulo, duracion_min: null, tipo: 'LEBC', requiere_ayudante: false, descripcion: '', referencia: '' })
         } else {
           partesVC.push(parte)
         }
@@ -419,7 +702,7 @@ const HORARIOS_TB = [
       // Solo procesar si contiene mención de mes (tolerando espacios no rompibles)
       if (!/DE[\s\u00A0]+(ENERO|FEBRERO|MARZO|ABRIL|MAYO|JUNIO|JULIO|AGOSTO|SEPTIEMBRE|OCTUBRE|NOVIEMBRE|DICIEMBRE)/i.test(content)) continue
 
-      const semana = parsearSemana(content, defaultYear)
+      const semana = parsearSemana(content, defaultYear, { zip, fullPath })
       if (semana.fecha_inicio && semana.partes.length > 0) {
         numero++
         semanas.push({ ...semana, numero })

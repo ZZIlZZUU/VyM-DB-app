@@ -324,7 +324,7 @@ export default function SeguridadPanel({
         await supabase.auth.mfa.unenroll({ factorId: stale.id }).catch(() => {})
       }
 
-      const baseFriendlyName = `VyM-DB (${getDeviceLabel()})`
+      const baseFriendlyName = `VyM Desk (${getDeviceLabel()})`
       const usedNames = new Set(allFactors.map((f) => f?.friendly_name).filter(Boolean))
       const friendlyName = usedNames.has(baseFriendlyName)
         ? `${baseFriendlyName} #${Date.now().toString(36).slice(-4)}`
@@ -1546,7 +1546,7 @@ export default function SeguridadPanel({
                       />
                     </div>
                     <span className="text-xs font-mono text-text3 text-center">
-                      {enrollingFactor?.friendly_name || 'Autenticador VyM-DB'}
+                      {enrollingFactor?.friendly_name || 'Autenticador VyM Desk'}
                     </span>
                   </div>
 

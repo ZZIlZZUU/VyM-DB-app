@@ -38,7 +38,7 @@ export default function MfaChallengeCard({
           Abre tu aplicación de autenticación (<strong>Google Authenticator</strong>,{' '}
           <strong>Authy</strong>, <strong>1Password</strong> o{' '}
           <strong>Microsoft Authenticator</strong>) y escribe el código temporal de{' '}
-          <strong>6 dígitos</strong> generado para tu cuenta de <strong>VyM-DB</strong>.
+          <strong>6 dígitos</strong> generado para tu cuenta de <strong>VyM Desk</strong>.
         </p>
         <div className="flex items-start gap-1.5 text-[11px] text-text3 leading-snug">
           <Clock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-text3" />

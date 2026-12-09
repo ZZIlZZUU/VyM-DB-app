@@ -10,6 +10,7 @@ import {
 } from '../lib/seguridad'
 import { Badge } from '../components/ui/Badge'
 import { EmptyState } from '../components/ui/EmptyState'
+import { AuthBrandHeader } from '../components/AppLogo'
 
 const STRENGTH_BAR_COLORS = ['bg-danger', 'bg-danger', 'bg-amber', 'bg-blue', 'bg-accent']
 
@@ -226,12 +227,7 @@ export default function CompletarRegistro() {
     <div className="min-h-screen flex items-center justify-center bg-bg px-4 py-8">
       <div className="w-full max-w-sm">
         {/* Header */}
-        <div className="text-center mb-7">
-          <div className="font-mono text-xs text-text3 tracking-widest uppercase mb-1">
-            Invitación privada
-          </div>
-          <h1 className="text-xl font-medium text-text1">Participantes 2026</h1>
-        </div>
+        <AuthBrandHeader subtitle="Invitación privada" />
 
         {/* Card */}
         <div className="bg-surface border border-border rounded-xl p-6 sm:p-7 shadow-2xs">

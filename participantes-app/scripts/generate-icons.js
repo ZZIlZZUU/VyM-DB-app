@@ -1,92 +1,75 @@
+/* global process, Buffer */
 import fs from 'fs'
 import path from 'path'
-import sharp from 'sharp'
+import { createRequire } from 'module'
 import { fileURLToPath } from 'url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.resolve(__dirname, '../public')
 
-const svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+async function loadSharp() {
+  try {
+    const mod = await import('sharp')
+    return mod.default || mod
+  } catch {
+    // Fallback cuando se ejecuta vía `pnpm dlx --package=sharp node scripts/generate-icons.js`
+    const pathEntries = (process.env.PATH || '').split(path.delimiter).filter(Boolean)
+    for (const entry of pathEntries) {
+      const candidate = path.resolve(entry, '..', 'sharp', 'package.json')
+      if (fs.existsSync(candidate)) {
+        const req = createRequire(candidate)
+        const mod = req(path.dirname(candidate))
+        return mod.default || mod
+      }
+    }
+    throw new Error(
+      'No se encontró "sharp". Ejecuta: pnpm dlx --package=sharp node scripts/generate-icons.js'
+    )
+  }
+}
+
+const EMBLEM_PATHS = `
+  <path d="M10 18C10 15.8 11.8 14 14 14H22C26.4 14 30 17.6 30 22V50C30 46.7 27.3 44 24 44H14C11.8 44 10 42.2 10 40V18Z" fill="#34D399" fill-opacity="0.16" stroke="#34D399" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M54 18C54 15.8 52.2 14 50 14H42C37.6 14 34 17.6 34 22V50C34 46.7 36.7 44 40 44H50C52.2 44 54 42.2 54 40V18Z" fill="#34D399" fill-opacity="0.16" stroke="#34D399" stroke-width="3.2" stroke-linejoin="round"/>
+  <rect x="15.3" y="22.3" width="9.5" height="2.6" rx="1.3" fill="#34D399" fill-opacity="0.44"/>
+  <rect x="15.3" y="27.7" width="6.8" height="2.6" rx="1.3" fill="#34D399" fill-opacity="0.26"/>
+  <rect x="38.5" y="22.3" width="9.5" height="2.6" rx="1.3" fill="#2DD4BF"/>
+  <rect x="38.5" y="27.7" width="10.2" height="2.6" rx="1.3" fill="#FBBF24"/>
+  <rect x="38.5" y="33.1" width="7.2" height="2.6" rx="1.3" fill="#FB7185"/>
+  <path d="M32 7L36.5 13L32 19L27.5 13L32 7Z" fill="#FBBF24"/>
+  <path d="M22 54H42" stroke="#34D399" stroke-width="3.2" stroke-linecap="round"/>
+`
+
+function buildIconSvg({ rounded = false, scale = 6, translateX = 64, translateY = 68 } = {}) {
+  const rx = rounded ? 112 : 0
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
   <defs>
-    <radialGradient id="bgGlow" cx="50%" cy="35%" r="65%">
-      <stop offset="0%" stop-color="#064e3b" stop-opacity="0.5" />
-      <stop offset="55%" stop-color="#09090B" stop-opacity="0.95" />
-      <stop offset="100%" stop-color="#09090B" stop-opacity="1" />
+    <radialGradient id="vymBgGlow" cx="50%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#1D4433" />
+      <stop offset="65%" stop-color="#142B21" />
+      <stop offset="100%" stop-color="#0E1F18" />
     </radialGradient>
-    <linearGradient id="emblemGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#34d399" />
-      <stop offset="50%" stop-color="#10b981" />
-      <stop offset="100%" stop-color="#059669" />
-    </linearGradient>
-    <linearGradient id="boxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#18181b" />
-      <stop offset="100%" stop-color="#09090b" />
-    </linearGradient>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="12" result="blur" />
-      <feComposite in="SourceGraphic" in2="blur" operator="over" />
-    </filter>
   </defs>
-
-  <!-- Background Base -->
-  <rect width="512" height="512" fill="url(#bgGlow)" />
-  
-  <!-- Subtle Outer Border -->
-  <rect width="508" height="508" x="2" y="2" fill="none" stroke="#10b981" stroke-opacity="0.25" stroke-width="2" rx="100" />
-
-  <!-- Ambient Glow -->
-  <circle cx="256" cy="210" r="130" fill="#10b981" opacity="0.18" />
-
-  <!-- Center Card Emblem -->
-  <rect x="136" y="90" width="240" height="240" rx="48" fill="url(#boxGrad)" stroke="#10b981" stroke-opacity="0.3" stroke-width="2.5" />
-
-  <!-- Sparkles Logo Icon -->
-  <g transform="translate(181, 135) scale(3.125)" filter="url(#glow)">
-    <!-- Main Star -->
-    <path
-      d="M24 3L27.2 18.2L42.4 21.4L27.2 24.6L24 39.8L20.8 24.6L5.6 21.4L20.8 18.2L24 3Z"
-      fill="url(#emblemGrad)"
-    />
-    <!-- Top-Right Star -->
-    <path
-      d="M38.5 7L39.8 12.3L45.1 13.6L39.8 14.9L38.5 20.2L37.2 14.9L31.9 13.6L37.2 12.3L38.5 7Z"
-      fill="#6ee7b7"
-    />
-    <!-- Bottom-Left Star -->
-    <path
-      d="M9.5 28L10.6 33.3L15.9 34.4L10.6 35.5L9.5 40.8L8.4 35.5L3.1 34.4L8.4 33.3L9.5 28Z"
-      fill="#6ee7b7"
-      opacity="0.9"
-    />
+  <rect width="512" height="512" rx="${rx}" fill="url(#vymBgGlow)" />
+  ${
+    rounded
+      ? '<rect x="6" y="6" width="500" height="500" rx="106" stroke="#34D399" stroke-opacity="0.24" stroke-width="4" />'
+      : ''
+  }
+  <g transform="translate(${translateX}, ${translateY}) scale(${scale})">
+    ${EMBLEM_PATHS}
   </g>
-
-  <!-- App Typography: VyM-DB -->
-  <text
-    x="256"
-    y="392"
-    text-anchor="middle"
-    font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif"
-    font-weight="800"
-    font-size="52"
-    letter-spacing="2"
-    fill="#F4F4F5"
-  >
-    VyM<tspan fill="#10b981">-DB</tspan>
-  </text>
-
-  <text
-    x="256"
-    y="432"
-    text-anchor="middle"
-    font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif"
-    font-weight="600"
-    font-size="20"
-    letter-spacing="3.5"
-    fill="#71717A"
-  >
-    PARTICIPANTES
-  </text>
 </svg>`
+}
+
+// Favicon SVG con esquinas redondeadas para pestañas de navegador
+const faviconSvg = buildIconSvg({ rounded: true, scale: 6.2, translateX: 57.6, translateY: 62 })
+
+// Íconos PWA estándar y Apple Touch (fondo completo sin transparencia en esquinas)
+const fullBleedSvg = buildIconSvg({ rounded: false, scale: 5.9, translateX: 67.2, translateY: 70 })
+
+// Íconos Maskable (emblema centrado dentro de la zona segura del 80%)
+const maskableSvg = buildIconSvg({ rounded: false, scale: 4.8, translateX: 102.4, translateY: 106 })
 
 async function generateIcons() {
   if (!fs.existsSync(publicDir)) {
@@ -94,49 +77,47 @@ async function generateIcons() {
   }
 
   // 1. Write favicon.svg
-  fs.writeFileSync(path.join(publicDir, 'favicon.svg'), svgContent)
+  fs.writeFileSync(path.join(publicDir, 'favicon.svg'), faviconSvg)
   console.log('✓ favicon.svg saved')
 
-  const svgBuffer = Buffer.from(svgContent)
+  const sharp = await loadSharp()
+  const fullBleedBuffer = Buffer.from(fullBleedSvg)
+  const maskableBuffer = Buffer.from(maskableSvg)
 
-  // 2. Generate PNG sizes
-  await sharp(svgBuffer)
+  // 2. Generate standard PNG sizes
+  await sharp(fullBleedBuffer)
     .resize(192, 192)
     .png()
     .toFile(path.join(publicDir, 'pwa-192x192.png'))
   console.log('✓ pwa-192x192.png generated')
 
-  await sharp(svgBuffer)
+  await sharp(fullBleedBuffer)
     .resize(512, 512)
     .png()
     .toFile(path.join(publicDir, 'pwa-512x512.png'))
   console.log('✓ pwa-512x512.png generated')
 
-  await sharp(svgBuffer)
+  await sharp(fullBleedBuffer)
     .resize(180, 180)
     .png()
     .toFile(path.join(publicDir, 'apple-touch-icon.png'))
   console.log('✓ apple-touch-icon.png generated')
 
-  // 3. Maskable icon (solid background with safe zone padding)
-  const maskableSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-    <rect width="512" height="512" fill="#09090B" />
-    <g transform="translate(64, 64) scale(0.75)">
-      ${svgContent.replace('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">', '').replace('</svg>', '')}
-    </g>
-  </svg>`
-
-  await sharp(Buffer.from(maskableSvg))
+  // 3. Maskable icons (solid background with safe zone padding)
+  await sharp(maskableBuffer)
     .resize(512, 512)
     .png()
     .toFile(path.join(publicDir, 'pwa-maskable-512x512.png'))
   console.log('✓ pwa-maskable-512x512.png generated')
 
-  await sharp(Buffer.from(maskableSvg))
+  await sharp(maskableBuffer)
     .resize(192, 192)
     .png()
     .toFile(path.join(publicDir, 'pwa-maskable-192x192.png'))
   console.log('✓ pwa-maskable-192x192.png generated')
 }
 
-generateIcons().catch(console.error)
+generateIcons().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})

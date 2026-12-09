@@ -12,7 +12,6 @@ import {
   ArrowUpDown,
   BarChart3,
   History,
-  ChevronLeft,
   Search,
   PanelLeftClose,
   PanelLeftOpen,
@@ -26,6 +25,7 @@ import {
 } from 'lucide-react'
 import { Badge } from './ui/Badge'
 import { Tooltip } from './ui/Tooltip'
+import { AppLogo } from './AppLogo'
 import { prefetchView } from '../core/prefetch'
 import { getAvatarColorClasses } from '../lib/themes'
 import {
@@ -308,46 +308,77 @@ export function Sidebar({
     ? user.email.slice(0, 2).toUpperCase()
     : null
 
+  const rtDotColor =
+    rtStatus === 'conectado'
+      ? 'bg-accent'
+      : rtStatus === 'conectando'
+      ? 'bg-amber'
+      : 'bg-danger'
+  const rtStatusShort =
+    rtStatus === 'conectado'
+      ? 'Online'
+      : rtStatus === 'conectando'
+      ? 'Conectando'
+      : 'Sin conexión'
+  const rtStatusLabel =
+    rtStatus === 'conectado'
+      ? 'Sync Realtime: Online'
+      : rtStatus === 'conectando'
+      ? 'Sync Realtime: Conectando...'
+      : 'Sync Realtime: Sin conexión'
+
   const renderNavContent = () => (
     <div className="flex flex-col h-full bg-surface text-text1 select-none">
       {/* Workspace / Brand Header */}
-      <div className="h-13 px-2 flex items-center justify-between border-b border-border shrink-0">
-        <button
-          type="button"
-          onClick={isCollapsed ? () => { onToggleCollapse(); setIsHoverExpanded(false); } : undefined}
-          className="flex items-center px-1.5 h-9 rounded-lg min-w-0 text-left cursor-pointer transition-colors hover:bg-surface-alt/60 w-full"
-          title={isCollapsed ? 'Clic para expandir y fijar' : undefined}
-        >
-          <div className="w-8 h-8 rounded-lg bg-accent-muted-bg text-accent border border-accent-muted-border flex items-center justify-center font-display font-semibold text-xs shrink-0 shadow-2xs">
-            VyM
-          </div>
+      <div className="h-13 px-2 flex items-center border-b border-border shrink-0">
+        <div className="flex items-center px-1.5 h-9 rounded-lg min-w-0 w-full">
+          {mobileOpen ? (
+            <div className="w-8 h-8 rounded-lg bg-accent-muted-bg text-accent border border-accent-muted-border flex items-center justify-center shrink-0 shadow-2xs p-1.5">
+              <AppLogo className="w-full h-full" />
+            </div>
+          ) : (
+            <Tooltip
+              content={isCollapsed ? 'Fijar barra lateral' : 'Colapsar barra lateral'}
+              side="right"
+              wrapperClassName="shrink-0 flex items-center"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleCollapse()
+                  setIsHoverExpanded(false)
+                }}
+                aria-label={isCollapsed ? 'Fijar barra lateral' : 'Colapsar barra lateral'}
+                className="group/logo relative w-8 h-8 rounded-lg bg-accent-muted-bg text-accent border border-accent-muted-border hover:bg-surface-alt hover:border-border2 hover:text-text1 flex items-center justify-center shrink-0 shadow-2xs cursor-pointer transition-colors"
+              >
+                <span className="w-5 h-5 flex items-center justify-center transition-all duration-150 opacity-100 scale-100 group-hover/logo:opacity-0 group-hover/logo:scale-90 group-focus-visible/logo:opacity-0">
+                  <AppLogo className="w-full h-full" />
+                </span>
+                <span className="absolute inset-0 flex items-center justify-center transition-all duration-150 opacity-0 scale-90 group-hover/logo:opacity-100 group-hover/logo:scale-100 group-focus-visible/logo:opacity-100">
+                  {isCollapsed ? (
+                    <PanelLeftOpen className="w-4 h-4" />
+                  ) : (
+                    <PanelLeftClose className="w-4 h-4" />
+                  )}
+                </span>
+              </button>
+            </Tooltip>
+          )}
           <div
-            className={`flex flex-col min-w-0 ml-2 transition-all duration-200 ease-out ${
+            className={`flex flex-col min-w-0 ml-2.5 transition-all duration-200 ease-out ${
               isExpanded
                 ? 'opacity-100 translate-x-0'
                 : 'opacity-0 -translate-x-2 pointer-events-none w-0 overflow-hidden'
             }`}
           >
             <span className="font-semibold text-xs text-text1 tracking-tight truncate leading-tight whitespace-nowrap">
-              {nombreCongregacion || 'VyM-DB'}
+              {nombreCongregacion || 'VyM Desk'}
             </span>
             <span className="text-[10px] text-text3 truncate leading-tight whitespace-nowrap">
-              Participantes App
+              VyM Desk
             </span>
           </div>
-        </button>
-
-        {/* Desktop Collapse Toggle (solo visible en header si está fijada como expandida) */}
-        {!isCollapsed && !mobileOpen && (
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            className="hidden md:flex w-7 h-7 items-center justify-center rounded-md text-text3 hover:text-text1 hover:bg-surface-alt transition-colors cursor-pointer shrink-0 ml-1"
-            title="Colapsar barra lateral"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-        )}
+        </div>
       </div>
 
       {/* Quick Search / Command Bar Trigger */}
@@ -525,6 +556,10 @@ export function Sidebar({
                     {themeMeta.fullLabel}
                   </span>
                 )}
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono rounded bg-surface-alt text-text2 border border-border">
+                  <span className={`w-1.5 h-1.5 rounded-full ${rtDotColor}`} />
+                  {rtStatusShort}
+                </span>
               </div>
             </div>
 
@@ -619,7 +654,7 @@ export function Sidebar({
         )}
 
         <Tooltip
-          content={`Mi perfil (${displayUserName})`}
+          content={`${displayUserName} · ${rtStatusLabel}`}
           side="right"
           disabled={isExpanded || popoverOpen}
           wrapperClassName="w-full flex items-center"
@@ -635,17 +670,33 @@ export function Sidebar({
               popoverOpen ? 'bg-surface-alt' : 'hover:bg-surface-alt/70'
             }`}
           >
-            <div className={`w-8 h-8 rounded-lg border text-xs font-semibold flex items-center justify-center shrink-0 shadow-2xs overflow-hidden ${avatarClasses}`}>
-              {showAvatarPhoto ? (
-                <img
-                  src={avatarUrl}
-                  alt={displayUserName}
-                  onError={() => setFailedAvatarUrl(avatarUrl)}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                userInitials || <User className="w-4 h-4" />
-              )}
+            <div className="relative w-8 h-8 shrink-0">
+              <div
+                className={`w-full h-full rounded-lg border text-xs font-semibold flex items-center justify-center shadow-2xs overflow-hidden ${avatarClasses}`}
+              >
+                {showAvatarPhoto ? (
+                  <img
+                    src={avatarUrl}
+                    alt={displayUserName}
+                    onError={() => setFailedAvatarUrl(avatarUrl)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  userInitials || <User className="w-4 h-4" />
+                )}
+              </div>
+              <span
+                title={rtStatusLabel}
+                aria-label={rtStatusLabel}
+                className="absolute -bottom-0.5 -right-0.5 flex h-2.5 w-2.5 items-center justify-center rounded-full ring-2 ring-surface"
+              >
+                {rtStatus === 'conectando' || rtStatus === 'error' ? (
+                  <span
+                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${rtDotColor}`}
+                  />
+                ) : null}
+                <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${rtDotColor}`} />
+              </span>
             </div>
             <div
               className={`flex items-center justify-between flex-1 min-w-0 ml-2.5 pr-1 transition-all duration-200 ease-out ${
@@ -677,99 +728,6 @@ export function Sidebar({
             </div>
           </button>
         </Tooltip>
-      </div>
-
-      {/* Footer: Realtime Status & Collapse/Expand Toggle (sin toggle de tema redundante) */}
-      <div className="p-2 border-t border-border bg-surface-alt/40 shrink-0">
-        {isExpanded ? (
-          /* Expanded Footer: Horizontal layout */
-          <div className="flex items-center justify-between gap-1">
-            <div className="flex items-center px-1.5 h-8 min-w-0 text-[11px] text-text3">
-              <div className="w-8 h-8 flex items-center justify-center shrink-0">
-                <span className="relative flex h-2 w-2">
-                  {rtStatus === 'conectando' || rtStatus === 'error' ? (
-                    <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                      rtStatus === 'conectando' ? 'bg-amber' : 'bg-danger'
-                    }`} />
-                  ) : null}
-                  <span className={`relative inline-flex rounded-full h-2 w-2 ${
-                    rtStatus === 'conectado'
-                      ? 'bg-accent'
-                      : rtStatus === 'conectando'
-                      ? 'bg-amber'
-                      : 'bg-danger'
-                  }`} />
-                </span>
-              </div>
-              <div className="flex items-center justify-between flex-1 min-w-0 ml-1.5 pr-1">
-                <span className="font-mono text-[10px] text-text3 truncate whitespace-nowrap">
-                  Sync Realtime
-                </span>
-                <span className="text-[10px] text-text3 capitalize whitespace-nowrap ml-1">
-                  {rtStatus === 'conectado' ? 'Online' : rtStatus}
-                </span>
-              </div>
-            </div>
-
-            {!mobileOpen && (
-              <Tooltip content="Colapsar barra lateral" side="top">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onToggleCollapse()
-                    setIsHoverExpanded(false)
-                  }}
-                  className="w-8 h-8 flex items-center justify-center rounded-lg text-text3 hover:text-text1 hover:bg-surface-alt transition-colors cursor-pointer shrink-0"
-                  aria-label="Colapsar barra lateral"
-                >
-                  <PanelLeftClose className="w-4 h-4" />
-                </button>
-              </Tooltip>
-            )}
-          </div>
-        ) : (
-          /* Collapsed Footer: Clean Vertical Column */
-          <div className="flex flex-col items-center gap-1.5">
-            <Tooltip
-              content={`Estado de sincronización en tiempo real: ${rtStatus}`}
-              side="right"
-              wrapperClassName="w-full flex items-center justify-center"
-            >
-              <div className="w-8 h-8 flex items-center justify-center shrink-0 cursor-default">
-                <span className="relative flex h-2 w-2">
-                  {rtStatus === 'conectando' || rtStatus === 'error' ? (
-                    <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                      rtStatus === 'conectando' ? 'bg-amber' : 'bg-danger'
-                    }`} />
-                  ) : null}
-                  <span className={`relative inline-flex rounded-full h-2 w-2 ${
-                    rtStatus === 'conectado'
-                      ? 'bg-accent'
-                      : rtStatus === 'conectando'
-                      ? 'bg-amber'
-                      : 'bg-danger'
-                  }`} />
-                </span>
-              </div>
-            </Tooltip>
-
-            {!mobileOpen && (
-              <Tooltip content="Fijar barra lateral" side="right" wrapperClassName="w-full flex items-center justify-center">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onToggleCollapse()
-                    setIsHoverExpanded(false)
-                  }}
-                  className="w-8 h-8 flex items-center justify-center rounded-lg text-text3 hover:text-text1 hover:bg-surface-alt transition-colors cursor-pointer"
-                  aria-label="Fijar barra lateral"
-                >
-                  <PanelLeftOpen className="w-4 h-4" />
-                </button>
-              </Tooltip>
-            )}
-          </div>
-        )}
       </div>
     </div>
   )

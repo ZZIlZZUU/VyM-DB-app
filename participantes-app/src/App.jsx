@@ -509,6 +509,7 @@ export default function App() {
           onOpenShortcutsHelp={() => setShortcutsModalOpen(true)}
           avatarColor={avatarColor}
           avatarUrl={userAvatarUrl}
+          rtStatus={rtStatus}
           userName={userName}
           user={user}
           isCollapsed={isCollapsed}

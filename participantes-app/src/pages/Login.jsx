@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { createAttemptThrottle, registrarEventoSeguridad } from '../lib/seguridad'
 import MfaChallengeCard from '../components/MfaChallengeCard'
+import { AuthBrandHeader } from '../components/AppLogo'
 
 export default function Login() {
   const [email, setEmail] = useState('')
@@ -225,12 +226,7 @@ export default function Login() {
     <div className="min-h-screen flex items-center justify-center bg-bg px-4">
       <div className={`w-full ${mfaChallenge ? 'max-w-md' : 'max-w-sm'}`}>
         {/* Header */}
-        <div className="text-center mb-8">
-          <div className="font-mono text-xs text-text3 tracking-widest uppercase mb-1">
-            Base de datos
-          </div>
-          <h1 className="text-xl font-medium text-text1">Participantes 2026</h1>
-        </div>
+        <AuthBrandHeader subtitle="Programa semanal y participantes" />
 
         {/* Card */}
         <div className="bg-surface border border-border rounded-xl p-7">

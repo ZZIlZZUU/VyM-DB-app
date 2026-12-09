@@ -31,6 +31,7 @@ export function Header({
   userName,
   user,
   isCollapsed = false,
+  rtStatus = 'conectado',
 }) {
   const currentNav = NAV_ITEMS.find(item => item.id === currentView)
   const [keybinds, setKeybinds] = useState(() => loadKeybinds())
@@ -50,6 +51,18 @@ export function Header({
   const paletteLabel = formatBindingLabel(keybinds.openPalette) || '⌘K'
   const helpLabel = formatBindingLabel(keybinds.openHelp) || '?'
   const perfilLabel = formatBindingLabel(keybinds.openPerfil)
+  const rtDotColor =
+    rtStatus === 'conectado'
+      ? 'bg-accent'
+      : rtStatus === 'conectando'
+      ? 'bg-amber'
+      : 'bg-danger'
+  const rtStatusLabel =
+    rtStatus === 'conectado'
+      ? 'Sync Realtime: Online'
+      : rtStatus === 'conectando'
+      ? 'Sync Realtime: Conectando...'
+      : 'Sync Realtime: Sin conexión'
 
   return (
     <header
@@ -149,27 +162,42 @@ export function Header({
 
         {/* User Profile Avatar Trigger (Solo en móvil) */}
         <div className="flex md:hidden">
-          <Tooltip content="Mi perfil y temas" shortcut={perfilLabel || undefined} side="bottom">
+          <Tooltip content={`Mi perfil · ${rtStatusLabel}`} shortcut={perfilLabel || undefined} side="bottom">
             <button
               type="button"
               onClick={() => onOpenPerfil?.('perfil')}
-              className={`flex items-center justify-center w-8 h-8 rounded-lg border text-xs font-semibold transition-all cursor-pointer overflow-hidden ${getAvatarColorClasses(avatarColor)}`}
-              aria-label="Mi Perfil y Configuración"
+              className="relative flex items-center justify-center w-8 h-8 rounded-lg transition-all cursor-pointer"
+              aria-label={`Mi Perfil y Configuración (${rtStatusLabel})`}
             >
-              {showAvatarPhoto ? (
-                <img
-                  src={avatarUrl}
-                  alt={userName || user?.email || 'Avatar'}
-                  onError={() => setFailedAvatarUrl(avatarUrl)}
-                  className="w-full h-full object-cover"
-                />
-              ) : userName ? (
-                userName.slice(0, 2).toUpperCase()
-              ) : user?.email ? (
-                user.email.slice(0, 2).toUpperCase()
-              ) : (
-                <User className="w-4 h-4" />
-              )}
+              <span
+                className={`flex items-center justify-center w-full h-full rounded-lg border text-xs font-semibold overflow-hidden ${getAvatarColorClasses(avatarColor)}`}
+              >
+                {showAvatarPhoto ? (
+                  <img
+                    src={avatarUrl}
+                    alt={userName || user?.email || 'Avatar'}
+                    onError={() => setFailedAvatarUrl(avatarUrl)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : userName ? (
+                  userName.slice(0, 2).toUpperCase()
+                ) : user?.email ? (
+                  user.email.slice(0, 2).toUpperCase()
+                ) : (
+                  <User className="w-4 h-4" />
+                )}
+              </span>
+              <span
+                title={rtStatusLabel}
+                className="absolute -bottom-0.5 -right-0.5 flex h-2.5 w-2.5 items-center justify-center rounded-full ring-2 ring-surface"
+              >
+                {rtStatus === 'conectando' || rtStatus === 'error' ? (
+                  <span
+                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${rtDotColor}`}
+                  />
+                ) : null}
+                <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${rtDotColor}`} />
+              </span>
             </button>
           </Tooltip>
         </div>

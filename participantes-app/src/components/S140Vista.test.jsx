@@ -181,4 +181,59 @@ describe('S140Vista — Opciones de plantilla', () => {
     expect(htmlSinImg).toContain('El que confía en Jehová es feliz')
     expect(htmlSinImg).not.toContain('<img ')
   })
+
+  it('renderiza Asamblea Regional con lugar y tarjeta de Conmemoración con lugar', () => {
+    const semanaAR = {
+      id: 'sem-ar',
+      fecha_inicio: '2026-07-13',
+      fecha_fin: '2026-07-19',
+      capitulo_biblico: 'ISAÍAS 1-3',
+      esAsamblea: true,
+      asamblea: {
+        tipo_evento: 'asamblea_regional',
+        esCircuito: false,
+        esRegional: true,
+        anio_servicio: '2026',
+        tema: 'Felices para siempre',
+        fecha_legible: '17 Jul 2026 – 19 Jul 2026',
+        hora_inicio: '09:20',
+        hora_inicio_12: '9:20 a. m.',
+        lugar: 'Centro de Convenciones Norte',
+        imagen: { dataUrl: pngDataUrl },
+        tienePrograma: true,
+        indicaciones_busqueda: {
+          jwLibrary: 'Biblioteca → Programas → “Programa de la asamblea regional 2026”',
+          jwOrg: 'jw.org → Biblioteca → Programas',
+          urlCorta: 'jw.org/es/biblioteca/programas',
+        },
+      },
+    }
+
+    const semanaConm = {
+      id: 'sem-conm',
+      fecha_inicio: '2026-03-30',
+      fecha_fin: '2026-04-05',
+      capitulo_biblico: 'ISAÍAS 53',
+      esConmemoracion: true,
+      conmemoracion: {
+        titulo_evento: 'Conmemoración de la muerte de Cristo',
+        fecha_legible: '2 Abr 2026',
+        hora_inicio: '19:30',
+        hora_inicio_12: '7:30 p. m.',
+        lugar: 'Salón del Reino El Recreo',
+        descripcion: 'Traer invitación',
+      },
+    }
+
+    const html = renderToString(
+      <S140Vista semanas={[semanaAR, semanaConm]} nombreCongregacion="Congregación Prueba" />
+    )
+    expect(html).toContain('ASAMBLEA REGIONAL')
+    expect(html).toContain('Felices para siempre')
+    expect(html).toContain('Centro de Convenciones Norte')
+    expect(html).toContain('CONMEMORACIÓN')
+    expect(html).toContain('Conmemoración de la muerte de Cristo')
+    expect(html).toContain('Salón del Reino El Recreo')
+    expect(html).toContain('Hora: 7:30 p. m.')
+  })
 })

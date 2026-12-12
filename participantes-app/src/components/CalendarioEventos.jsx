@@ -24,11 +24,13 @@ import {
   Loader2,
   Users,
   AlertCircle,
+  MapPin,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import {
   SUBTIPOS_ASAMBLEA_CIRCUITO,
   calcularAnioServicio,
+  calcularPeriodoAsamblea,
   cargarProgramaAsamblea,
   normalizarSnapshotPrograma,
   obtenerUrlPublicaImagenAsamblea,
@@ -68,6 +70,7 @@ import {
 } from '../lib/semanalResumen'
 import Toast from './Toast'
 import ConfirmDialog from './ConfirmDialog'
+import { SkeletonCalendario } from './Skeleton'
 import { Button } from './ui/Button'
 import { Badge } from './ui/Badge'
 import { Select } from './ui/Select'
@@ -110,6 +113,14 @@ export const TIPOS_EVENTO_DEFAULT = [
     desc: '3 días seguidos de asamblea · Cancela la reunión entre semana y las de esos días',
   },
   {
+    id: 'conmemoracion',
+    label: 'Conmemoración',
+    shortLabel: 'Conmemoración',
+    color: 'rose',
+    dotClass: 'bg-rose-600',
+    desc: 'Conmemoración de la muerte de Cristo · Si cae entre semana, no hay reunión ordinaria',
+  },
+  {
     id: 'reunion_desplazada',
     label: 'Reunión Desplazada',
     shortLabel: 'Reunión Desplazada',
@@ -143,7 +154,7 @@ const DIA_SEMANA_MAP = {
 const FILTROS_EVENTO = [
   { id: 'ALL', label: 'Todos', dot: null },
   { id: 'visitas', label: 'Visitas', dot: 'bg-emerald-500' },
-  { id: 'asambleas', label: 'Asambleas', dot: 'bg-purple-500' },
+  { id: 'asambleas', label: 'Asambleas / Conm.', dot: 'bg-purple-500' },
   { id: 'cambios', label: 'Traslados / Cancel.', dot: 'bg-amber-500' },
 ]
 
@@ -155,7 +166,8 @@ function matchesFiltroEvento(evt, filtroId) {
   if (filtroId === 'asambleas') {
     return (
       evt.tipo_evento === 'asamblea_circuito' ||
-      evt.tipo_evento === 'asamblea_regional'
+      evt.tipo_evento === 'asamblea_regional' ||
+      evt.tipo_evento === 'conmemoracion'
     )
   }
   if (filtroId === 'cambios') {
@@ -207,6 +219,9 @@ function getEventPillStyle(tipoEvento) {
   if (tipoEvento === 'asamblea_regional') {
     return 'bg-sky-500/14 dark:bg-sky-500/18 text-sky-900 dark:text-sky-200 border-l-[3px] border-l-sky-500 hover:bg-sky-500/25'
   }
+  if (tipoEvento === 'conmemoracion') {
+    return 'bg-rose-500/14 dark:bg-rose-500/18 text-rose-900 dark:text-rose-200 border-l-[3px] border-l-rose-600 hover:bg-rose-500/22'
+  }
   if (tipoEvento === 'reunion_desplazada') {
     return 'bg-amber-500/12 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 border-l-[3px] border-l-amber-500 hover:bg-amber-500/20'
   }
@@ -235,11 +250,15 @@ export function CalendarioEventos({
   const { config: hookConfig } = useConfiguracion()
   const {
     eventos: hookEventos,
+    loading: loadingEventos,
     saving: savingEventos,
     guardarEvento,
     eliminarEvento,
   } = useEventosReunion()
-  const { data: hookSemanas = [] } = useSemanasQuery({ enabled: queriesEnabled }, resolvedClient)
+  const { data: hookSemanas = [], isLoading: loadingSemanas } = useSemanasQuery(
+    { enabled: queriesEnabled },
+    resolvedClient
+  )
   const { data: partes = [] } = usePartesQuery({ enabled: queriesEnabled }, resolvedClient)
   const { data: asignaciones = [] } = useAsignacionesQuery({ enabled: queriesEnabled }, resolvedClient)
   const { data: personas = [] } = usePersonasQuery({ enabled: queriesEnabled }, resolvedClient)
@@ -300,6 +319,7 @@ export function CalendarioEventos({
     subtipo_evento: '',
     programa_asamblea_id: null,
     datos_programa: null,
+    lugar: '',
   })
 
   const anio = currentDate.getFullYear()
@@ -518,48 +538,58 @@ export function CalendarioEventos({
     setVistaModo('calendario')
   }
 
-  async function buscarProgramaAC(subtipo, fechaIso, force = false) {
-    if (!subtipo) return
+  async function buscarProgramaAsambleaEvento(tipo, subtipo, fechaIso, force = false) {
+    if (tipo === 'asamblea_circuito' && !subtipo) return
+    if (tipo !== 'asamblea_circuito' && tipo !== 'asamblea_regional') return
+
     const reqId = ++programaReqIdRef.current
     setProgramaStatus('loading')
     setProgramaMsg('')
 
     const res = await cargarProgramaAsamblea({
-      tipo: 'asamblea_circuito',
-      subtipo,
+      tipo,
+      subtipo: tipo === 'asamblea_regional' ? null : subtipo,
       fecha: fechaIso,
       force,
       supabaseClient: supabase,
     })
 
-    // Evitar condiciones de carrera si el usuario cambió modalidad o fecha mientras cargaba
+    // Evitar condiciones de carrera si el usuario cambió tipo, modalidad o fecha mientras cargaba
     if (reqId !== programaReqIdRef.current) return
+
+    const esRegional = tipo === 'asamblea_regional'
+    const prefijoAuto = esRegional ? 'Asamblea Regional:' : 'Asamblea de Circuito:'
+    const labelBase = esRegional ? 'Asamblea Regional' : 'Asamblea de Circuito'
+    const horaDefault = esRegional ? '09:20' : '09:40'
 
     if (res.programa) {
       const snapshot = normalizarSnapshotPrograma(res.programa)
       setProgramaStatus('loaded')
       setProgramaMsg('')
       setEventoForm(prev => {
-        if (prev.tipo_evento !== 'asamblea_circuito') return prev
+        if (prev.tipo_evento !== tipo) return prev
         const esTituloAuto =
           !prev.titulo_evento ||
-          prev.titulo_evento === 'Asamblea de Circuito' ||
+          prev.titulo_evento === labelBase ||
           prev.titulo_evento.startsWith('Asamblea de Circuito:') ||
+          prev.titulo_evento.startsWith('Asamblea Regional:') ||
           (prev.datos_programa?.tema &&
-            prev.titulo_evento === `Asamblea de Circuito: ${prev.datos_programa.tema}`)
+            prev.titulo_evento === `${prefijoAuto} ${prev.datos_programa.tema}`)
         const nuevoTitulo =
           esTituloAuto && snapshot?.tema
-            ? `Asamblea de Circuito: ${snapshot.tema}`
+            ? `${prefijoAuto} ${snapshot.tema}`
             : prev.titulo_evento
 
         const esHoraAuto =
           !prev.hora_efectiva ||
+          prev.hora_efectiva === '09:40' ||
+          prev.hora_efectiva === '09:20' ||
           (prev.datos_programa?.hora_inicio &&
             prev.hora_efectiva === prev.datos_programa.hora_inicio)
         const nuevaHora =
           esHoraAuto && snapshot?.hora_inicio
             ? snapshot.hora_inicio
-            : prev.hora_efectiva || '09:40'
+            : prev.hora_efectiva || horaDefault
 
         return {
           ...prev,
@@ -572,13 +602,14 @@ export function CalendarioEventos({
     } else if (res.status === 'not_published') {
       setProgramaStatus('not_published')
       setProgramaMsg(
-        res.message || 'El programa oficial para este año de servicio aún no está publicado en JW.org.'
+        res.message ||
+          `El programa oficial de ${labelBase.toLowerCase()} para este periodo aún no está publicado en JW.org.`
       )
       setEventoForm(prev => ({
         ...prev,
         programa_asamblea_id: null,
         datos_programa: null,
-        hora_efectiva: prev.hora_efectiva || '09:40',
+        hora_efectiva: prev.hora_efectiva || horaDefault,
       }))
     } else {
       setProgramaStatus('error')
@@ -618,11 +649,21 @@ export function CalendarioEventos({
     setEventoForm({
       semana_id: semMatch?.id || '',
       tipo_evento: tipoDefault,
-      titulo_evento: opt?.label || 'Visita del Superintendente de Circuito',
+      titulo_evento:
+        tipoDefault === 'conmemoracion'
+          ? 'Conmemoración de la muerte de Cristo'
+          : opt?.label || 'Visita del Superintendente de Circuito',
       fecha_original: fechaClick,
       fecha_efectiva:
         tipoDefault === 'reunion_desplazada' ? addDaysIso(fechaClick, 1) : fechaClick,
-      hora_efectiva: tipoDefault === 'asamblea_circuito' ? '09:40' : '',
+      hora_efectiva:
+        tipoDefault === 'asamblea_circuito'
+          ? '09:40'
+          : tipoDefault === 'asamblea_regional'
+          ? '09:20'
+          : tipoDefault === 'conmemoracion'
+          ? '19:00'
+          : '',
       afecta_reunion: afectaAuto,
       descripcion: '',
       nombre_visitante:
@@ -633,8 +674,14 @@ export function CalendarioEventos({
       subtipo_evento: '',
       programa_asamblea_id: null,
       datos_programa: null,
+      lugar:
+        tipoDefault === 'conmemoracion' ? activeConfig?.direccionSalon || '' : '',
     })
     setSheetOpen(true)
+
+    if (tipoDefault === 'asamblea_regional' && fechaClick) {
+      buscarProgramaAsambleaEvento('asamblea_regional', null, fechaClick, false)
+    }
   }
 
   function handleOpenEditar(evt) {
@@ -646,7 +693,10 @@ export function CalendarioEventos({
       diaReunionEntreSemana,
       diaReunionFinSemana
     )
-    const subtipoInit = evt.subtipo_evento || evt.datos_programa?.subtipo || ''
+    const subtipoInit =
+      evt.tipo_evento === 'asamblea_circuito'
+        ? evt.subtipo_evento || evt.datos_programa?.subtipo || ''
+        : ''
     programaReqIdRef.current++
     setProgramaStatus(evt.datos_programa ? 'loaded' : 'idle')
     setProgramaMsg('')
@@ -667,6 +717,7 @@ export function CalendarioEventos({
       subtipo_evento: subtipoInit,
       programa_asamblea_id: evt.programa_asamblea_id || null,
       datos_programa: evt.datos_programa || null,
+      lugar: evt.lugar || '',
     })
     setSheetOpen(true)
   }
@@ -717,6 +768,9 @@ export function CalendarioEventos({
         : null)
 
     const esAC = eventoForm.tipo_evento === 'asamblea_circuito'
+    const esAR = eventoForm.tipo_evento === 'asamblea_regional'
+    const esAsambleaTipo = esAC || esAR
+    const admiteLugar = esAsambleaTipo || eventoForm.tipo_evento === 'conmemoracion'
     const payload = {
       ...eventoForm,
       id: editingEvento?.id,
@@ -728,8 +782,9 @@ export function CalendarioEventos({
       afecta_reunion: afectaCalculada,
       semana_id: semMatch?.id || eventoForm.semana_id || null,
       subtipo_evento: esAC ? eventoForm.subtipo_evento || null : null,
-      programa_asamblea_id: esAC ? eventoForm.programa_asamblea_id || null : null,
-      datos_programa: esAC ? eventoForm.datos_programa || null : null,
+      programa_asamblea_id: esAsambleaTipo ? eventoForm.programa_asamblea_id || null : null,
+      datos_programa: esAsambleaTipo ? eventoForm.datos_programa || null : null,
+      lugar: admiteLugar ? eventoForm.lugar?.trim() || null : null,
     }
 
     const res = await guardarEvento(payload)
@@ -792,6 +847,11 @@ export function CalendarioEventos({
     if (eventoForm.tipo_evento === 'asamblea_circuito') {
       return `Cancela automáticamente ${etiquetaAsamblea}`
     }
+    if (eventoForm.tipo_evento === 'conmemoracion') {
+      return afectaAutoActual === 'fin_semana'
+        ? `Evento especial en fin de semana · La reunión del ${diaEntreStr} se celebra normalmente`
+        : `Evento especial entre semana · Cancela automáticamente la reunión del ${diaEntreStr}`
+    }
     if (eventoForm.tipo_evento === 'reunion_cancelada') {
       return `Cancela automáticamente ${etiquetaReunion}`
     }
@@ -833,7 +893,7 @@ export function CalendarioEventos({
     const reunionSuspendida =
       esDiaReunion &&
       (evts.some(({ evt }) =>
-        ['asamblea_regional', 'asamblea_circuito', 'reunion_cancelada'].includes(
+        ['asamblea_regional', 'asamblea_circuito', 'conmemoracion', 'reunion_cancelada'].includes(
           evt.tipo_evento
         )
       ) ||
@@ -867,8 +927,12 @@ export function CalendarioEventos({
     const est = row.estado
     if (est?.esCancelada) {
       return (
-        <Badge variant="purple" size="xs">
-          {row.impacto?.esAsamblea ? 'Asamblea' : 'Cancelada'}
+        <Badge variant={row.impacto?.esConmemoracion ? 'danger' : 'purple'} size="xs">
+          {row.impacto?.esConmemoracion
+            ? 'Conmemoración'
+            : row.impacto?.esAsamblea
+            ? 'Asamblea'
+            : 'Cancelada'}
         </Badge>
       )
     }
@@ -897,6 +961,15 @@ export function CalendarioEventos({
         {est.asignadas}/{est.totalPartes}
       </Badge>
     )
+  }
+
+  const isInitialLoading =
+    propEventos == null &&
+    propSemanas == null &&
+    (loadingEventos || (queriesEnabled && loadingSemanas))
+
+  if (isInitialLoading) {
+    return <SkeletonCalendario standalone={standalone} />
   }
 
   return (
@@ -1832,19 +1905,32 @@ export function CalendarioEventos({
                                 <p className="text-xs text-sky-600 dark:text-sky-400 font-medium">
                                   {formatFechaCortaNotion(fechaInicioEvt)} →{' '}
                                   {formatFechaCortaNotion(addDaysIso(fechaInicioEvt, 2))} · 3 días
+                                  {evt.hora_efectiva || evt.datos_programa?.hora_inicio
+                                    ? ` · ${formatearHoraAsamblea12(
+                                        evt.hora_efectiva || evt.datos_programa?.hora_inicio
+                                      )}`
+                                    : ''}
                                 </p>
                               ) : (
                                 <p className="text-xs text-text3">
                                   {fechaInicioEvt
                                     ? formatFechaLegible(fechaInicioEvt, true)
                                     : 'Fecha por confirmar'}
-                                  {evt.tipo_evento === 'asamblea_circuito' &&
+                                  {(evt.tipo_evento === 'asamblea_circuito' ||
+                                    evt.tipo_evento === 'conmemoracion') &&
                                   (evt.hora_efectiva || evt.datos_programa?.hora_inicio)
                                     ? ` · ${formatearHoraAsamblea12(
                                         evt.hora_efectiva || evt.datos_programa?.hora_inicio
                                       )}`
                                     : ''}
                                 </p>
+                              )}
+
+                              {evt.lugar && (
+                                <div className="flex items-center gap-1.5 text-xs text-text2">
+                                  <MapPin className="w-3.5 h-3.5 text-text3 shrink-0" />
+                                  <span className="truncate">{evt.lugar}</span>
+                                </div>
                               )}
 
                               {evt.descripcion && (
@@ -2030,32 +2116,46 @@ export function CalendarioEventos({
                   onChange={e => {
                     const tipo = e.target.value
                     const opt = tiposEvento.find(t => t.id === tipo)
+                    const fechaActualForm =
+                      eventoForm.fecha_efectiva || eventoForm.fecha_original || hoyIso
                     programaReqIdRef.current++
                     setProgramaStatus('idle')
                     setProgramaMsg('')
                     setEventoForm(prev => {
-                      const titulosDef = tiposEvento.map(t => t.label)
-                      const esTituloAutoAC = prev.titulo_evento?.startsWith('Asamblea de Circuito:')
+                      const titulosDef = [
+                        ...tiposEvento.map(t => t.label),
+                        'Conmemoración de la muerte de Cristo',
+                      ]
+                      const esTituloAutoAsamb =
+                        prev.titulo_evento?.startsWith('Asamblea de Circuito:') ||
+                        prev.titulo_evento?.startsWith('Asamblea Regional:')
                       const mantener =
                         prev.titulo_evento &&
                         !titulosDef.includes(prev.titulo_evento) &&
-                        !esTituloAutoAC
+                        !esTituloAutoAsamb
                       const fechaBase = prev.fecha_original || prev.fecha_efectiva
+                      const nuevoTituloDefault =
+                        tipo === 'conmemoracion'
+                          ? 'Conmemoración de la muerte de Cristo'
+                          : opt?.label || prev.titulo_evento
+                      const nuevaHora =
+                        tipo === 'asamblea_circuito'
+                          ? '09:40'
+                          : tipo === 'asamblea_regional'
+                          ? '09:20'
+                          : tipo === 'conmemoracion'
+                          ? prev.hora_efectiva || '19:00'
+                          : prev.hora_efectiva
                       return {
                         ...prev,
                         tipo_evento: tipo,
-                        titulo_evento: mantener
-                          ? prev.titulo_evento
-                          : opt?.label || prev.titulo_evento,
+                        titulo_evento: mantener ? prev.titulo_evento : nuevoTituloDefault,
                         fecha_efectiva:
                           tipo === 'reunion_desplazada' &&
                           prev.fecha_efectiva === prev.fecha_original
                             ? addDaysIso(fechaBase, 1)
                             : fechaBase,
-                        hora_efectiva:
-                          tipo === 'asamblea_circuito'
-                            ? prev.hora_efectiva || '09:40'
-                            : prev.hora_efectiva,
+                        hora_efectiva: nuevaHora,
                         nombre_visitante:
                           tipo === 'visita_sc'
                             ? prev.nombre_visitante ||
@@ -2063,12 +2163,17 @@ export function CalendarioEventos({
                               ''
                             : prev.nombre_visitante,
                         subtipo_evento: tipo === 'asamblea_circuito' ? prev.subtipo_evento : '',
-                        programa_asamblea_id:
-                          tipo === 'asamblea_circuito' ? prev.programa_asamblea_id : null,
-                        datos_programa:
-                          tipo === 'asamblea_circuito' ? prev.datos_programa : null,
+                        programa_asamblea_id: null,
+                        datos_programa: null,
+                        lugar:
+                          tipo === 'conmemoracion' && !prev.lugar
+                            ? activeConfig?.direccionSalon || ''
+                            : prev.lugar,
                       }
                     })
+                    if (tipo === 'asamblea_regional' && fechaActualForm) {
+                      buscarProgramaAsambleaEvento('asamblea_regional', null, fechaActualForm, false)
+                    }
                   }}
                   className="font-medium -mx-1.5"
                 >
@@ -2160,8 +2265,10 @@ export function CalendarioEventos({
                       value={eventoForm.fecha_efectiva || eventoForm.fecha_original}
                       onChange={e => {
                         const val = e.target.value
-                        const prevAnioSrv = eventoForm.datos_programa?.anio_servicio
-                        const nuevoAnioSrv = val ? calcularAnioServicio(val).anioServicio : ''
+                        const prevPeriodo = eventoForm.datos_programa?.anio_servicio
+                        const nuevoPeriodo = val
+                          ? calcularPeriodoAsamblea(eventoForm.tipo_evento, val).periodo
+                          : ''
                         setEventoForm(prev => ({
                           ...prev,
                           fecha_original: val,
@@ -2171,9 +2278,20 @@ export function CalendarioEventos({
                           eventoForm.tipo_evento === 'asamblea_circuito' &&
                           eventoForm.subtipo_evento &&
                           val &&
-                          nuevoAnioSrv !== prevAnioSrv
+                          nuevoPeriodo !== prevPeriodo
                         ) {
-                          buscarProgramaAC(eventoForm.subtipo_evento, val, false)
+                          buscarProgramaAsambleaEvento(
+                            'asamblea_circuito',
+                            eventoForm.subtipo_evento,
+                            val,
+                            false
+                          )
+                        } else if (
+                          eventoForm.tipo_evento === 'asamblea_regional' &&
+                          val &&
+                          nuevoPeriodo !== prevPeriodo
+                        ) {
+                          buscarProgramaAsambleaEvento('asamblea_regional', null, val, false)
                         }
                       }}
                       className="bg-zinc-100/80 dark:bg-zinc-800/70 text-text1 text-xs px-2.5 py-1 rounded-md border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:outline-none"
@@ -2181,17 +2299,29 @@ export function CalendarioEventos({
                     />
                   </div>
 
-                  {eventoForm.tipo_evento === 'asamblea_circuito' && (
+                  {(eventoForm.tipo_evento === 'asamblea_circuito' ||
+                    eventoForm.tipo_evento === 'asamblea_regional' ||
+                    eventoForm.tipo_evento === 'conmemoracion') && (
                     <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="text-text2">Hora de inicio</span>
+                      <span className="text-text2">
+                        {eventoForm.tipo_evento === 'conmemoracion' ? 'Hora' : 'Hora de inicio'}
+                      </span>
                       <button
                         type="button"
                         disabled={!canEdit}
                         onClick={() => setTimePickerOpen(true)}
-                        aria-label="Seleccionar hora de inicio de la asamblea"
-                        className="inline-flex items-center justify-center gap-1.5 bg-surface-alt/80 hover:bg-surface-alt text-text1 text-xs px-2.5 py-1 rounded-md border border-border/80 hover:border-purple-500/50 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed min-w-[96px]"
+                        aria-label="Seleccionar hora de inicio del evento"
+                        className="inline-flex items-center justify-center gap-1.5 bg-surface-alt/80 hover:bg-surface-alt text-text1 text-xs px-2.5 py-1 rounded-md border border-border/80 hover:border-accent/50 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed min-w-[96px]"
                       >
-                        <Clock className="w-3 h-3 text-purple-500 shrink-0" />
+                        <Clock
+                          className={`w-3 h-3 shrink-0 ${
+                            eventoForm.tipo_evento === 'asamblea_regional'
+                              ? 'text-sky-500'
+                              : eventoForm.tipo_evento === 'conmemoracion'
+                              ? 'text-rose-500'
+                              : 'text-purple-500'
+                          }`}
+                        />
                         <span
                           className={
                             eventoForm.hora_efectiva ? 'font-mono font-medium' : 'text-text3'
@@ -2199,6 +2329,10 @@ export function CalendarioEventos({
                         >
                           {eventoForm.hora_efectiva
                             ? formatearHoraAsamblea12(eventoForm.hora_efectiva)
+                            : eventoForm.tipo_evento === 'asamblea_regional'
+                            ? '9:20 a. m.'
+                            : eventoForm.tipo_evento === 'conmemoracion'
+                            ? '7:00 p. m.'
                             : '9:40 a. m.'}
                         </span>
                       </button>
@@ -2223,70 +2357,139 @@ export function CalendarioEventos({
             </div>
           </div>
 
-          {eventoForm.tipo_evento === 'asamblea_circuito' && (
-            <div className="py-3.5 border-b border-zinc-100 dark:border-zinc-800/70 flex items-start gap-3">
-              <Users className="w-4 h-4 text-purple-500 shrink-0 mt-1" />
-              <div className="flex-1 space-y-2.5 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-text1">
-                    ¿Con quién será esta asamblea? *
-                  </span>
-                  {fechaBaseForm && (
-                    <span className="text-[10px] font-mono text-text3">
-                      Año {calcularAnioServicio(fechaBaseForm).anioServicio}
-                    </span>
-                  )}
-                </div>
+          {(eventoForm.tipo_evento === 'asamblea_circuito' ||
+            eventoForm.tipo_evento === 'asamblea_regional' ||
+            eventoForm.tipo_evento === 'conmemoracion') && (
+            <div className="py-3 border-b border-zinc-100 dark:border-zinc-800/70 flex items-center gap-3">
+              <MapPin
+                className={`w-4 h-4 shrink-0 ${
+                  eventoForm.tipo_evento === 'asamblea_regional'
+                    ? 'text-sky-500'
+                    : eventoForm.tipo_evento === 'conmemoracion'
+                    ? 'text-rose-500'
+                    : 'text-purple-500'
+                }`}
+              />
+              <input
+                type="text"
+                disabled={!canEdit}
+                value={eventoForm.lugar}
+                onChange={e =>
+                  setEventoForm(prev => ({ ...prev, lugar: e.target.value }))
+                }
+                placeholder={
+                  eventoForm.tipo_evento === 'conmemoracion'
+                    ? 'Lugar de la Conmemoración (ej. Salón del Reino, dirección...)'
+                    : 'Lugar o sede de la asamblea (ej. Salón de Asambleas, dirección...)'
+                }
+                aria-label="Lugar del evento"
+                className="w-full bg-zinc-100/70 dark:bg-zinc-800/60 text-xs text-text1 placeholder:text-text3 px-2.5 py-1.5 rounded-md focus:outline-none focus:ring-1 focus:ring-accent/50 disabled:opacity-80"
+              />
+            </div>
+          )}
 
-                <div className="grid grid-cols-1 gap-1.5" role="radiogroup" aria-label="Modalidad de Asamblea de Circuito">
-                  {SUBTIPOS_ASAMBLEA_CIRCUITO.map(opt => {
-                    const selected = eventoForm.subtipo_evento === opt.id
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        disabled={!canEdit}
-                        onClick={() => {
-                          setEventoForm(prev => ({
-                            ...prev,
-                            subtipo_evento: opt.id,
-                          }))
-                          buscarProgramaAC(opt.id, fechaBaseForm, false)
-                        }}
-                        className={`w-full text-left px-3 py-2 rounded-xl border transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                          selected
-                            ? 'bg-purple-500/12 border-purple-500/50 text-text1 ring-1 ring-purple-500/25'
-                            : 'bg-surface-alt/50 border-border hover:border-purple-500/30 hover:bg-surface-alt text-text2'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-text1">{opt.label}</span>
-                          <span
-                            className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+          {(eventoForm.tipo_evento === 'asamblea_circuito' ||
+            eventoForm.tipo_evento === 'asamblea_regional') && (
+            <div className="py-3.5 border-b border-zinc-100 dark:border-zinc-800/70 flex items-start gap-3">
+              {eventoForm.tipo_evento === 'asamblea_circuito' ? (
+                <Users className="w-4 h-4 text-purple-500 shrink-0 mt-1" />
+              ) : (
+                <BookOpen className="w-4 h-4 text-sky-500 shrink-0 mt-1" />
+              )}
+              <div className="flex-1 space-y-2.5 min-w-0">
+                {eventoForm.tipo_evento === 'asamblea_circuito' ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-text1">
+                        ¿Con quién será esta asamblea? *
+                      </span>
+                      {fechaBaseForm && (
+                        <span className="text-[10px] font-mono text-text3">
+                          Año {calcularAnioServicio(fechaBaseForm).anioServicio}
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      className="grid grid-cols-1 gap-1.5"
+                      role="radiogroup"
+                      aria-label="Modalidad de Asamblea de Circuito"
+                    >
+                      {SUBTIPOS_ASAMBLEA_CIRCUITO.map(opt => {
+                        const selected = eventoForm.subtipo_evento === opt.id
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            disabled={!canEdit}
+                            onClick={() => {
+                              setEventoForm(prev => ({
+                                ...prev,
+                                subtipo_evento: opt.id,
+                              }))
+                              buscarProgramaAsambleaEvento(
+                                'asamblea_circuito',
+                                opt.id,
+                                fechaBaseForm,
+                                false
+                              )
+                            }}
+                            className={`w-full text-left px-3 py-2 rounded-xl border transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                               selected
-                                ? 'border-purple-500 bg-purple-500'
-                                : 'border-zinc-400 dark:border-zinc-600'
+                                ? 'bg-purple-500/12 border-purple-500/50 text-text1 ring-1 ring-purple-500/25'
+                                : 'bg-surface-alt/50 border-border hover:border-purple-500/30 hover:bg-surface-alt text-text2'
                             }`}
                           >
-                            {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
-                          </span>
-                        </div>
-                      </button>
-                    )
-                  })}
-                </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-medium text-text1">{opt.label}</span>
+                              <span
+                                className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                                  selected
+                                    ? 'border-purple-500 bg-purple-500'
+                                    : 'border-zinc-400 dark:border-zinc-600'
+                                }`}
+                              >
+                                {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                              </span>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-text1">
+                      Programa oficial de Asamblea Regional
+                    </span>
+                    {fechaBaseForm && (
+                      <span className="text-[10px] font-mono text-text3">
+                        Año {calcularPeriodoAsamblea('asamblea_regional', fechaBaseForm).periodo}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {/* Estado de carga / vista previa del programa oficial de JW.org */}
-                {eventoForm.subtipo_evento && (
+                {(eventoForm.tipo_evento === 'asamblea_regional' || eventoForm.subtipo_evento) && (
                   <div className="rounded-xl border border-border bg-surface-alt/60 overflow-hidden">
                     {programaStatus === 'loading' ? (
                       <div className="p-3 flex items-center gap-2 text-[11px] text-text2">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-500 shrink-0" />
+                        <Loader2
+                          className={`w-3.5 h-3.5 animate-spin shrink-0 ${
+                            eventoForm.tipo_evento === 'asamblea_regional'
+                              ? 'text-sky-500'
+                              : 'text-purple-500'
+                          }`}
+                        />
                         <span>
                           Cargando programa oficial{' '}
-                          {fechaBaseForm ? calcularAnioServicio(fechaBaseForm).anioServicio : ''} desde JW.org...
+                          {fechaBaseForm
+                            ? calcularPeriodoAsamblea(eventoForm.tipo_evento, fechaBaseForm).periodo
+                            : ''}{' '}
+                          desde JW.org...
                         </span>
                       </div>
                     ) : eventoForm.datos_programa ? (
@@ -2310,14 +2513,25 @@ export function CalendarioEventos({
                         )}
                         <div className="px-3 pb-2.5 pt-1 space-y-1">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-mono uppercase tracking-wider text-purple-600 dark:text-purple-400 font-semibold">
+                            <span
+                              className={`text-[10px] font-mono uppercase tracking-wider font-semibold ${
+                                eventoForm.tipo_evento === 'asamblea_regional'
+                                  ? 'text-sky-600 dark:text-sky-400'
+                                  : 'text-purple-600 dark:text-purple-400'
+                              }`}
+                            >
                               Programa JW.org · {eventoForm.datos_programa.anio_servicio}
                             </span>
                             {canEdit && (
                               <button
                                 type="button"
                                 onClick={() =>
-                                  buscarProgramaAC(eventoForm.subtipo_evento, fechaBaseForm, true)
+                                  buscarProgramaAsambleaEvento(
+                                    eventoForm.tipo_evento,
+                                    eventoForm.subtipo_evento || null,
+                                    fechaBaseForm,
+                                    true
+                                  )
                                 }
                                 title="Volver a consultar programa en JW.org"
                                 className="inline-flex items-center gap-1 text-[10px] text-text3 hover:text-text1 transition-colors cursor-pointer"
@@ -2373,7 +2587,12 @@ export function CalendarioEventos({
                           <button
                             type="button"
                             onClick={() =>
-                              buscarProgramaAC(eventoForm.subtipo_evento, fechaBaseForm, true)
+                              buscarProgramaAsambleaEvento(
+                                eventoForm.tipo_evento,
+                                eventoForm.subtipo_evento || null,
+                                fechaBaseForm,
+                                true
+                              )
                             }
                             className="shrink-0 text-[10.5px] font-medium text-accent hover:underline cursor-pointer"
                           >
@@ -2388,7 +2607,12 @@ export function CalendarioEventos({
                           <button
                             type="button"
                             onClick={() =>
-                              buscarProgramaAC(eventoForm.subtipo_evento, fechaBaseForm, false)
+                              buscarProgramaAsambleaEvento(
+                                eventoForm.tipo_evento,
+                                eventoForm.subtipo_evento || null,
+                                fechaBaseForm,
+                                false
+                              )
                             }
                             className="inline-flex items-center gap-1 text-accent font-medium hover:underline cursor-pointer"
                           >
@@ -2469,16 +2693,27 @@ export function CalendarioEventos({
           eventoForm.hora_efectiva ||
           (eventoForm.tipo_evento === 'asamblea_circuito'
             ? '09:40'
+            : eventoForm.tipo_evento === 'asamblea_regional'
+            ? '09:20'
+            : eventoForm.tipo_evento === 'conmemoracion'
+            ? '19:00'
             : activeConfig?.horaReunionEntreSemana || '19:30')
         }
         baseHourStr={
           eventoForm.tipo_evento === 'asamblea_circuito'
             ? '09:40'
+            : eventoForm.tipo_evento === 'asamblea_regional'
+            ? '09:20'
+            : eventoForm.tipo_evento === 'conmemoracion'
+            ? '19:00'
             : activeConfig?.horaReunionEntreSemana || '19:30'
         }
         title={
-          eventoForm.tipo_evento === 'asamblea_circuito'
+          eventoForm.tipo_evento === 'asamblea_circuito' ||
+          eventoForm.tipo_evento === 'asamblea_regional'
             ? 'Hora de inicio de la asamblea'
+            : eventoForm.tipo_evento === 'conmemoracion'
+            ? 'Hora de la Conmemoración'
             : 'Hora de la reunión desplazada'
         }
         subtitle={eventoForm.titulo_evento || 'Ajuste de horario'}

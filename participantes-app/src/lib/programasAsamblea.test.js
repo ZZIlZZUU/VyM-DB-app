@@ -1,12 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import {
   calcularAnioServicio,
+  calcularAnioCalendario,
   construirPubCodeAsamblea,
   formatearHoraAsamblea12,
   construirIndicacionesBusqueda,
   normalizarSnapshotPrograma,
   resolverDatosAsambleaEvento,
+  resolverDatosConmemoracionEvento,
 } from './programasAsamblea'
+import { getImpactoEventoSemana } from './fechas'
 
 describe('programasAsamblea — cálculo de año de servicio y pub_code', () => {
   it('calcula correctamente el límite septiembre–agosto del año de servicio JW', () => {
@@ -49,7 +52,10 @@ describe('programasAsamblea — cálculo de año de servicio y pub_code', () => 
       'ca-brpgm26'
     )
     expect(construirPubCodeAsamblea('asamblea_circuito', null, '2026-11-14')).toBeNull()
-    expect(construirPubCodeAsamblea('asamblea_regional', null, '2026-11-14')).toBe('co-pgm27')
+    // Asamblea Regional usa año calendario (2026-11-14 → co-pgm26, 2027-07-16 → co-pgm27)
+    expect(calcularAnioCalendario('2026-11-14').anioTexto).toBe('2026')
+    expect(construirPubCodeAsamblea('asamblea_regional', null, '2026-11-14')).toBe('co-pgm26')
+    expect(construirPubCodeAsamblea('asamblea_regional', null, '2027-07-16')).toBe('co-pgm27')
   })
 
   it('formatea horas 24h a 12h en español', () => {
@@ -125,5 +131,67 @@ describe('programasAsamblea — indicaciones y resolución de eventos', () => {
     expect(resuelto.tienePrograma).toBe(false)
     expect(resuelto.subtipo).toBeNull()
     expect(resuelto.indicaciones_busqueda).toBeNull()
+  })
+
+  it('resuelve Asamblea Regional con rango de 3 días, lugar y programa JW.org sin subtipo', () => {
+    const snapshot = normalizarSnapshotPrograma({
+      pub_code: 'co-pgm26',
+      tipo_asamblea: 'asamblea_regional',
+      subtipo: null,
+      anio_servicio: '2026',
+      titulo_publicacion: 'Programa de la asamblea regional 2026',
+      tema: 'Felices para siempre',
+      hora_inicio: '09:20',
+      imagen_url: 'https://cms-imgp.jw-cdn.org/img/p/1102026193/univ/art/1102026193_univ_lsr_lg.jpg',
+    })
+
+    const resuelto = resolverDatosAsambleaEvento({
+      tipo_evento: 'asamblea_regional',
+      titulo_evento: 'Asamblea Regional: Felices para siempre',
+      fecha_original: '2026-07-17',
+      fecha_efectiva: '2026-07-17',
+      hora_efectiva: '09:20',
+      lugar: 'Centro de Convenciones Metropolitano',
+      datos_programa: snapshot,
+    })
+
+    expect(resuelto.esRegional).toBe(true)
+    expect(resuelto.subtipo).toBeNull()
+    expect(resuelto.pub_code).toBe('co-pgm26')
+    expect(resuelto.fecha_fin_iso).toBe('2026-07-19')
+    expect(resuelto.fecha_legible).toContain('–')
+    expect(resuelto.hora_inicio_12).toBe('9:20 a. m.')
+    expect(resuelto.lugar).toBe('Centro de Convenciones Metropolitano')
+    expect(resuelto.indicaciones_busqueda.jwLibrary).toContain('asamblea regional 2026')
+  })
+
+  it('resuelve Conmemoración con lugar y aplica regla de cancelación según día de la semana', () => {
+    const evtEntreSemana = {
+      tipo_evento: 'conmemoracion',
+      titulo_evento: 'Conmemoración de la muerte de Cristo',
+      fecha_original: '2026-04-02', // Jueves
+      fecha_efectiva: '2026-04-02',
+      hora_efectiva: '19:30',
+      lugar: 'Salón del Reino El Recreo',
+      descripcion: 'Discurso especial tras la puesta del sol',
+    }
+    const conm = resolverDatosConmemoracionEvento(evtEntreSemana)
+    expect(conm.lugar).toBe('Salón del Reino El Recreo')
+    expect(conm.hora_inicio_12).toBe('7:30 p. m.')
+
+    const sem = { id: 's1', fecha_inicio: '2026-03-30', fecha_fin: '2026-04-05' }
+    const impactoJueves = getImpactoEventoSemana(sem, [evtEntreSemana])
+    expect(impactoJueves.esConmemoracion).toBe(true)
+    expect(impactoJueves.cancelaEntreSemana).toBe(true)
+    expect(impactoJueves.lugar).toBe('Salón del Reino El Recreo')
+
+    const evtSabado = {
+      ...evtEntreSemana,
+      fecha_original: '2026-04-04', // Sábado
+      fecha_efectiva: '2026-04-04',
+    }
+    const impactoSabado = getImpactoEventoSemana(sem, [evtSabado])
+    expect(impactoSabado.esConmemoracion).toBe(true)
+    expect(impactoSabado.cancelaEntreSemana).toBe(false)
   })
 })

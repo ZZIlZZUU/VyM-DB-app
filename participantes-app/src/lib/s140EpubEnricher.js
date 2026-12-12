@@ -198,7 +198,9 @@ export async function enriquecerSemanasConEpub({
     }
   }
 
-  const activas = semanasResultado.filter(s => s && !s.esAsamblea && !s.esCancelada)
+  const activas = semanasResultado.filter(
+    s => s && !s.esAsamblea && !s.esConmemoracion && !s.esCancelada
+  )
   const conImagen = semanasResultado.filter(s => Boolean(s?.imagen?.dataUrl)).length
   const conDetalle = activas.filter(semanaYaTieneDetalle).length
 

@@ -292,6 +292,17 @@ export function inferirAfectaReunion(
       : 'entre_semana'
   }
 
+  // Conmemoración: si cae entre lunes y viernes (1..5), cancela la reunión de entre semana;
+  // si cae sábado o domingo (0, 6), afecta solo la reunión de fin de semana.
+  if (tipoEvento === 'conmemoracion') {
+    const [cy, cm, cd] = String(fechaIso).slice(0, 10).split('-').map(Number)
+    if (cy && cm && cd) {
+      const dow = new Date(cy, cm - 1, cd).getDay()
+      return dow === 0 || dow === 6 ? 'fin_semana' : 'entre_semana'
+    }
+    return 'entre_semana'
+  }
+
   const diasIso =
     tipoEvento === 'asamblea_regional'
       ? [fechaIso, addDaysIso(fechaIso, 1), addDaysIso(fechaIso, 2)]
@@ -339,6 +350,7 @@ export function getImpactoEventoSemana(
     esAsamblea: false,
     esAsambleaCircuito: false,
     esAsambleaRegional: false,
+    esConmemoracion: false,
     esCancelada: false,
     esVisita: false,
     esVisitaSC: false,
@@ -353,6 +365,7 @@ export function getImpactoEventoSemana(
     oracionVisitante: true,
     subtipoEvento: null,
     datosPrograma: null,
+    lugar: '',
   }
 
   if (!semana || !Array.isArray(eventos) || eventos.length === 0) {
@@ -401,21 +414,24 @@ export function getImpactoEventoSemana(
 
   // Reglas de negocio confirmadas por el usuario:
   // 1. Asamblea Regional y Asamblea de Circuito siempre cancelan la reunión de entre semana de esa misma semana
-  // 2. Reunión cancelada cancela si afecta entre semana
+  // 2. Conmemoración cancela la reunión de entre semana si cae entre lunes y viernes (afectaEntreSemana)
+  // 3. Reunión cancelada cancela si afecta entre semana
   const esAR = tipo === 'asamblea_regional'
   const esAC = tipo === 'asamblea_circuito'
+  const esConm = tipo === 'conmemoracion'
   const esCanc = tipo === 'reunion_cancelada'
   const esDesp = tipo === 'reunion_desplazada'
   const esSC = tipo === 'visita_sc'
   const esSuc = tipo === 'visita_sucursal'
   const esVisita = esSC || esSuc
 
-  const cancelaEntreSemana = esAR || esAC || (esCanc && afectaEntreSemana)
+  const cancelaEntreSemana = esAR || esAC || (esConm && afectaEntreSemana) || (esCanc && afectaEntreSemana)
   const esAsamblea = esAR || esAC
 
   const tituloEvento = ev.titulo_evento || (
     esAR ? 'Asamblea Regional' :
     esAC ? 'Asamblea de Circuito' :
+    esConm ? 'Conmemoración de la muerte de Cristo' :
     esCanc ? 'Reunión Cancelada' :
     esDesp ? 'Reunión Desplazada' :
     esSC ? 'Visita del Superintendente de Circuito' :
@@ -435,6 +451,7 @@ export function getImpactoEventoSemana(
     esAsamblea,
     esAsambleaCircuito: esAC,
     esAsambleaRegional: esAR,
+    esConmemoracion: esConm,
     esCancelada: esCanc && cancelaEntreSemana,
     esVisita,
     esVisitaSC: esSC,
@@ -449,6 +466,7 @@ export function getImpactoEventoSemana(
     oracionVisitante,
     subtipoEvento: ev.subtipo_evento || ev.datos_programa?.subtipo || null,
     datosPrograma: ev.datos_programa || null,
+    lugar: String(ev.lugar || '').trim(),
   }
 }
 
@@ -612,6 +630,10 @@ export function getProximaReunion(config = {}, fechaReferencia = new Date(), eve
       nombreReunion = eventoActivo.titulo_evento || (eventoActivo.tipo_evento === 'asamblea_circuito' ? 'Asamblea de Circuito' : 'Asamblea Regional')
       badgeVariant = 'purple'
       badgeTexto = 'Asamblea'
+    } else if (eventoActivo.tipo_evento === 'conmemoracion') {
+      nombreReunion = eventoActivo.titulo_evento || 'Conmemoración de la muerte de Cristo'
+      badgeVariant = 'danger'
+      badgeTexto = 'Conmemoración'
     } else if (eventoActivo.tipo_evento === 'visita_sc' || eventoActivo.tipo_evento === 'visita_sucursal') {
       esVisitaSC = true
       nombreReunion = `${nombreReunion} (${eventoActivo.tipo_evento === 'visita_sc' ? 'Visita SC' : 'Visita Sucursal'})`

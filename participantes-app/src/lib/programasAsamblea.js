@@ -1,5 +1,5 @@
 // src/lib/programasAsamblea.js — Utilidades y cliente para programas oficiales de Asamblea (JW.org)
-import { formatFechaLegible } from './fechas.js'
+import { formatFechaLegible, addDaysIso } from './fechas.js'
 
 export const BUCKET_PROGRAMAS_ASAMBLEA = 'programas-asamblea'
 
@@ -63,17 +63,46 @@ export function calcularAnioServicio(fechaIso) {
 }
 
 /**
+ * Calcula el año calendario para la Asamblea Regional (ej. '2026-07-17' → '2026', sufijo '26').
+ */
+export function calcularAnioCalendario(fechaIso) {
+  const match = String(fechaIso || '').trim().match(/^(\d{4})/)
+  const anio = match ? parseInt(match[1], 10) : new Date().getFullYear()
+  return {
+    anio,
+    anioTexto: String(anio),
+    sufijo: String(anio).slice(-2),
+  }
+}
+
+/**
+ * Calcula la etiqueta de periodo según tipo de asamblea:
+ * - Asamblea de Circuito: año de servicio ('2026-2027')
+ * - Asamblea Regional: año calendario ('2026')
+ */
+export function calcularPeriodoAsamblea(tipoEvento, fechaIso) {
+  if (tipoEvento === 'asamblea_regional') {
+    const { anioTexto, sufijo } = calcularAnioCalendario(fechaIso)
+    return { periodo: anioTexto, sufijo }
+  }
+  const { anioServicio, sufijo } = calcularAnioServicio(fechaIso)
+  return { periodo: anioServicio, sufijo }
+}
+
+/**
  * Construye el código oficial de publicación JW.org según tipo, subtipo y fecha.
- * Ej: ('asamblea_circuito', 'con_sc', '2026-11-14') → 'ca-copgm27'
+ * - AC: usa año de servicio ('2026-11-14' → 'ca-copgm27' / 'ca-brpgm27')
+ * - AR: usa año calendario ('2026-07-17' → 'co-pgm26')
  */
 export function construirPubCodeAsamblea(tipoEvento, subtipo, fechaIso) {
-  const { sufijo } = calcularAnioServicio(fechaIso)
   if (tipoEvento === 'asamblea_circuito') {
+    const { sufijo } = calcularAnioServicio(fechaIso)
     if (subtipo === 'con_sucursal') return `ca-brpgm${sufijo}`
     if (subtipo === 'con_sc') return `ca-copgm${sufijo}`
     return null
   }
   if (tipoEvento === 'asamblea_regional') {
+    const { sufijo } = calcularAnioCalendario(fechaIso)
     return `co-pgm${sufijo}`
   }
   return null
@@ -108,7 +137,19 @@ export function construirIndicacionesBusqueda(programa = {}) {
     }
   }
 
+  const tipoAsamblea = programa?.tipo_asamblea || programa?.tipo_evento || 'asamblea_circuito'
   const anio = programa?.anio_servicio || ''
+  if (tipoAsamblea === 'asamblea_regional') {
+    const tituloRegional =
+      programa?.titulo_publicacion ||
+      `Programa de la asamblea regional${anio ? ` ${anio}` : ''}`
+    return {
+      jwLibrary: `Biblioteca → Programas → “${tituloRegional}”`,
+      jwOrg: 'jw.org → Biblioteca → Programas',
+      urlCorta: 'jw.org/es/biblioteca/programas',
+    }
+  }
+
   const subtipo = programa?.subtipo || programa?.subtipo_evento || null
   const modalidadTexto =
     subtipo === 'con_sucursal'
@@ -184,12 +225,21 @@ export function resolverDatosAsambleaEvento(evento, supabaseClient = null) {
       ? evento.datos_programa
       : null
 
-  const subtipo = evento.subtipo_evento || dp?.subtipo || null
+  const esRegional = tipo === 'asamblea_regional'
+  const subtipo = esRegional ? null : evento.subtipo_evento || dp?.subtipo || null
   const metaSubtipo = getMetaSubtipoAsamblea(subtipo)
   const fechaIso = String(evento.fecha_efectiva || evento.fecha_original || '').slice(0, 10)
+  const fechaFinIso = esRegional && fechaIso ? addDaysIso(fechaIso, 2) : ''
+  const fechaLegible = fechaIso ? formatFechaLegible(fechaIso, true) : ''
+  const fechaFinLegible = fechaFinIso ? formatFechaLegible(fechaFinIso, true) : ''
+  const rangoFechasLegible =
+    esRegional && fechaLegible && fechaFinLegible
+      ? `${fechaLegible} – ${fechaFinLegible}`
+      : fechaLegible
   const horaRaw = evento.hora_efectiva || dp?.hora_inicio || ''
   const horaFormateada = formatearHoraAsamblea12(horaRaw)
-  const anioServicio = dp?.anio_servicio || (fechaIso ? calcularAnioServicio(fechaIso).anioServicio : '')
+  const anioServicio =
+    dp?.anio_servicio || (fechaIso ? calcularPeriodoAsamblea(tipo, fechaIso).periodo : '')
 
   const imagenPublicaUrl = obtenerUrlPublicaImagenAsamblea(
     dp?.imagen_storage_path,
@@ -200,17 +250,20 @@ export function resolverDatosAsambleaEvento(evento, supabaseClient = null) {
   const descripcionLimpia = evento.descripcion
     ? String(evento.descripcion).replace(/\[VISITANTE:[^\]]+\]/, '').trim()
     : ''
+  const lugar = String(evento.lugar || dp?.lugar || '').trim()
 
   const tienePrograma = Boolean(dp && (dp.tema || dp.titulo_publicacion || dp.pub_code))
 
   const indicaciones = tienePrograma
     ? construirIndicacionesBusqueda({
         ...dp,
+        tipo_asamblea: tipo,
         subtipo,
         anio_servicio: anioServicio,
       })
-    : tipo === 'asamblea_circuito' && subtipo
+    : (tipo === 'asamblea_circuito' && subtipo) || esRegional
     ? construirIndicacionesBusqueda({
+        tipo_asamblea: tipo,
         subtipo,
         anio_servicio: anioServicio,
       })
@@ -219,22 +272,28 @@ export function resolverDatosAsambleaEvento(evento, supabaseClient = null) {
   return {
     tipo_evento: tipo,
     esCircuito: tipo === 'asamblea_circuito',
-    esRegional: tipo === 'asamblea_regional',
+    esRegional,
     subtipo,
     subtipo_label: metaSubtipo?.label || '',
     subtipo_short: metaSubtipo?.shortLabel || '',
     subtipo_badge: metaSubtipo?.badgeLabel || '',
     anio_servicio: anioServicio,
-    pub_code: dp?.pub_code || (subtipo && fechaIso ? construirPubCodeAsamblea(tipo, subtipo, fechaIso) : null),
-    titulo_evento: evento.titulo_evento || (tipo === 'asamblea_regional' ? 'Asamblea Regional' : 'Asamblea de Circuito'),
+    pub_code:
+      dp?.pub_code ||
+      ((esRegional || subtipo) && fechaIso ? construirPubCodeAsamblea(tipo, subtipo, fechaIso) : null),
+    titulo_evento: evento.titulo_evento || (esRegional ? 'Asamblea Regional' : 'Asamblea de Circuito'),
     titulo_publicacion: dp?.titulo_publicacion || '',
     tema: dp?.tema || '',
     texto_biblico: dp?.texto_biblico || '',
     fecha_iso: fechaIso,
-    fecha_legible: fechaIso ? formatFechaLegible(fechaIso, true) : '',
+    fecha_fin_iso: fechaFinIso,
+    fecha_legible: rangoFechasLegible,
+    fecha_inicio_legible: fechaLegible,
+    fecha_fin_legible: fechaFinLegible,
     hora_inicio: horaRaw ? String(horaRaw).slice(0, 5) : '',
     hora_inicio_12: horaFormateada,
     hora_fin: dp?.hora_fin || '',
+    lugar,
     descripcion: descripcionLimpia,
     imagen_url: imagenPublicaUrl || '',
     imagen_original_url: dp?.imagen_url || '',
@@ -244,6 +303,28 @@ export function resolverDatosAsambleaEvento(evento, supabaseClient = null) {
     pdf_url: dp?.pdf_url || null,
     indicaciones_busqueda: indicaciones,
     tienePrograma,
+  }
+}
+
+/**
+ * Normaliza los datos de un evento de Conmemoración para Programa, S140Vista y generadorS140Xml.
+ */
+export function resolverDatosConmemoracionEvento(evento) {
+  if (!evento || evento.tipo_evento !== 'conmemoracion') return null
+  const fechaIso = String(evento.fecha_efectiva || evento.fecha_original || '').slice(0, 10)
+  const horaRaw = evento.hora_efectiva || ''
+  const descripcionLimpia = evento.descripcion
+    ? String(evento.descripcion).replace(/\[VISITANTE:[^\]]+\]/, '').trim()
+    : ''
+  return {
+    tipo_evento: 'conmemoracion',
+    titulo_evento: evento.titulo_evento || 'Conmemoración de la muerte de Cristo',
+    fecha_iso: fechaIso,
+    fecha_legible: fechaIso ? formatFechaLegible(fechaIso, true) : '',
+    hora_inicio: horaRaw ? String(horaRaw).slice(0, 5) : '',
+    hora_inicio_12: formatearHoraAsamblea12(horaRaw),
+    lugar: String(evento.lugar || '').trim(),
+    descripcion: descripcionLimpia,
   }
 }
 
@@ -261,9 +342,15 @@ export async function cargarProgramaAsamblea({
   if (!supabaseClient) {
     return { status: 'error', error: 'Cliente Supabase no disponible' }
   }
-  const pubCode = construirPubCodeAsamblea(tipo, subtipo, fecha)
+  const pubCode = construirPubCodeAsamblea(tipo, tipo === 'asamblea_regional' ? null : subtipo, fecha)
   if (!pubCode) {
-    return { status: 'invalid_params', error: 'Selecciona la modalidad de la asamblea' }
+    return {
+      status: 'invalid_params',
+      error:
+        tipo === 'asamblea_circuito'
+          ? 'Selecciona la modalidad de la asamblea'
+          : 'No se pudo determinar el código del programa',
+    }
   }
 
   // 1. Intentar lectura rápida desde caché en tabla programas_asamblea

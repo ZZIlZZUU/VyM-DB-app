@@ -6,7 +6,10 @@ import {
   resolverColoresPlantilla,
   resolverSemanasPorPagina,
 } from './s140PlantillaConfig.js'
-import { resolverDatosAsambleaEvento } from './programasAsamblea.js'
+import {
+  resolverDatosAsambleaEvento,
+  resolverDatosConmemoracionEvento,
+} from './programasAsamblea.js'
 
 // ── Helpers de fecha y texto para el S-140 ──────────────────
 export const MESES_S140 = [
@@ -748,6 +751,115 @@ function generarFilaImagenXml({ rId, imagen, estilo = 'banner', docPrId = 100 })
  */
 function generarFilasAvisoOficial(semana, fechaTexto, capituloTexto, tpl = null, opcionesXml = {}) {
   const esAsamb = semana.esAsamblea
+  const esConm = semana.esConmemoracion
+  const esMonocromo = tpl?.paletaId === 'monocromo'
+
+  if (esConm) {
+    const conm =
+      semana.conmemoracion ||
+      (semana.evento ? resolverDatosConmemoracionEvento(semana.evento) : null)
+    const fillCard = esMonocromo ? 'F4F4F5' : 'FFF1F2'
+    const borderColor = esMonocromo ? 'A1A1AA' : 'FDA4AF'
+    const accentTextColor = esMonocromo ? '3F3F46' : '9F1239'
+    const tituloConm =
+      conm?.titulo_evento || semana.tb_titulo || 'Conmemoración de la muerte de Cristo'
+
+    const fechaHoraPartes = []
+    if (conm?.fecha_legible) {
+      const fCap = conm.fecha_legible.charAt(0).toUpperCase() + conm.fecha_legible.slice(1)
+      fechaHoraPartes.push(fCap)
+    }
+    if (conm?.hora_inicio_12) {
+      fechaHoraPartes.push(`Hora: ${conm.hora_inicio_12}`)
+    }
+    const fechaHoraLinea = fechaHoraPartes.join('  •  ')
+
+    return `${generarFilaFechaPresidente(fechaTexto, capituloTexto, '', false)}
+${generarFilaEspaciador(80)}
+<w:tr>
+  <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
+  <w:trPr><w:cantSplit/><w:trHeight w:hRule="atLeast" w:val="1800"/></w:trPr>
+  <w:tc>
+    <w:tcPr>
+      <w:tcW w:w="9960" w:type="dxa"/>
+      <w:gridSpan w:val="6"/>
+      <w:tcBorders>
+        <w:top w:val="single" w:sz="6" w:space="0" w:color="${borderColor}"/>
+        <w:left w:val="single" w:sz="6" w:space="0" w:color="${borderColor}"/>
+        <w:bottom w:val="single" w:sz="6" w:space="0" w:color="${borderColor}"/>
+        <w:right w:val="single" w:sz="6" w:space="0" w:color="${borderColor}"/>
+      </w:tcBorders>
+      <w:shd w:val="clear" w:color="auto" w:fill="${fillCard}"/>
+      <w:tcMar>
+        <w:top w:w="180" w:type="dxa"/>
+        <w:left w:w="220" w:type="dxa"/>
+        <w:bottom w:w="180" w:type="dxa"/>
+        <w:right w:w="220" w:type="dxa"/>
+      </w:tcMar>
+      <w:vAlign w:val="center"/>
+    </w:tcPr>
+    <w:p>
+      <w:pPr><w:spacing w:after="40" w:line="220" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:color w:val="${accentTextColor}"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>
+        <w:t>CONMEMORACIÓN</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:spacing w:after="50" w:line="240" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr>
+      <w:r>
+        <w:rPr><w:rFonts w:ascii="Cambria" w:hAnsi="Cambria"/><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>
+        <w:t>${xmlEscape(tituloConm)}</w:t>
+      </w:r>
+    </w:p>
+    ${
+      fechaHoraLinea
+        ? `<w:p>
+      <w:pPr><w:spacing w:after="40" w:line="220" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>
+        <w:t>${xmlEscape(fechaHoraLinea)}</w:t>
+      </w:r>
+    </w:p>`
+        : ''
+    }
+    ${
+      conm?.lugar
+        ? `<w:p>
+      <w:pPr><w:spacing w:after="40" w:line="220" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr>
+        <w:t xml:space="preserve">Lugar: </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr>
+        <w:t>${xmlEscape(conm.lugar)}</w:t>
+      </w:r>
+    </w:p>`
+        : ''
+    }
+    <w:p>
+      <w:pPr><w:spacing w:after="${conm?.descripcion ? '40' : '0'}" w:line="220" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr>
+      <w:r>
+        <w:rPr><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>
+        <w:t>Evento especial — Sin reunión ordinaria de entre semana</w:t>
+      </w:r>
+    </w:p>
+    ${
+      conm?.descripcion
+        ? `<w:p>
+      <w:pPr><w:spacing w:after="0" w:line="220" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr>
+      <w:r>
+        <w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:t>${xmlEscape(conm.descripcion)}</w:t>
+      </w:r>
+    </w:p>`
+        : ''
+    }
+  </w:tc>
+</w:tr>`
+  }
+
   const asamblea = esAsamb
     ? semana.asamblea || (semana.evento ? resolverDatosAsambleaEvento(semana.evento) : null)
     : null
@@ -756,19 +868,20 @@ function generarFilasAvisoOficial(semana, fechaTexto, capituloTexto, tpl = null,
       (asamblea.tienePrograma ||
         asamblea.subtipo ||
         asamblea.hora_inicio ||
+        asamblea.lugar ||
         asamblea.imagen?.base64 ||
         asamblea.imagen?.dataUrl)
   )
 
   if (esAsamb && esAsambleaEnriquecida) {
-    const esMonocromo = tpl?.paletaId === 'monocromo'
-    const fillCard = esMonocromo ? 'F4F4F5' : 'F5F0FA'
-    const borderColor = esMonocromo ? 'A1A1AA' : 'D8B4FE'
-    const accentTextColor = esMonocromo ? '3F3F46' : '6B21A8'
+    const esReg = Boolean(asamblea.esRegional)
+    const fillCard = esMonocromo ? 'F4F4F5' : esReg ? 'EFF6FF' : 'F5F0FA'
+    const borderColor = esMonocromo ? 'A1A1AA' : esReg ? '93C5FD' : 'D8B4FE'
+    const accentTextColor = esMonocromo ? '3F3F46' : esReg ? '075985' : '6B21A8'
 
     const subtituloTipo = [
-      asamblea.esRegional ? 'ASAMBLEA REGIONAL' : 'ASAMBLEA DE CIRCUITO',
-      asamblea.subtipo_label ? asamblea.subtipo_label.toUpperCase() : '',
+      esReg ? 'ASAMBLEA REGIONAL' : 'ASAMBLEA DE CIRCUITO',
+      !esReg && asamblea.subtipo_label ? asamblea.subtipo_label.toUpperCase() : '',
       asamblea.anio_servicio ? `(${asamblea.anio_servicio})` : '',
     ]
       .filter(Boolean)
@@ -776,7 +889,7 @@ function generarFilasAvisoOficial(semana, fechaTexto, capituloTexto, tpl = null,
 
     const tituloPrincipal = asamblea.tema
       ? `“${asamblea.tema}”`
-      : semana.tb_titulo || asamblea.titulo_evento || 'ASAMBLEA DE CIRCUITO'
+      : semana.tb_titulo || asamblea.titulo_evento || (esReg ? 'ASAMBLEA REGIONAL' : 'ASAMBLEA DE CIRCUITO')
 
     const fechaHoraPartes = []
     if (asamblea.fecha_legible) {
@@ -941,6 +1054,24 @@ ${generarFilaEspaciador(80)}
     </w:p>`
         : ''
     }
+    ${
+      asamblea.lugar
+        ? `<w:p>
+      <w:pPr>
+        <w:spacing w:after="40" w:line="220" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr>
+        <w:t xml:space="preserve">Lugar: </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr>
+        <w:t>${xmlEscape(asamblea.lugar)}</w:t>
+      </w:r>
+    </w:p>`
+        : ''
+    }
     <w:p>
       <w:pPr>
         <w:spacing w:after="${asamblea.descripcion ? '40' : '20'}" w:line="220" w:lineRule="auto"/>
@@ -1054,8 +1185,8 @@ export function generarFilasSemanaXml(
 
   const capituloTexto = formatearCapituloBiblico(semana.capitulo_biblico)
 
-  // 1. Caso especial: Asamblea o Reunión Cancelada
-  if (semana.esAsamblea || semana.esCancelada) {
+  // 1. Caso especial: Asamblea, Conmemoración o Reunión Cancelada
+  if (semana.esAsamblea || semana.esConmemoracion || semana.esCancelada) {
     return generarFilasAvisoOficial(semana, fechaTexto, capituloTexto, tpl, opcionesXml)
   }
 
@@ -1460,7 +1591,7 @@ function insertarImagenesEnZip(zip, semanas = [], tpl) {
   const nuevasRelaciones = []
 
   semanas.forEach((sem, idx) => {
-    if (!sem || sem.esCancelada) return
+    if (!sem || sem.esCancelada || sem.esConmemoracion) return
     let img
     if (sem.esAsamblea) {
       if (!permiteAsamblea) return

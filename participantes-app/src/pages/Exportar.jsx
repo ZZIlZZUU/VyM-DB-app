@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Download,
   Upload,
   Database,
   FileCode,
   FileSpreadsheet,
+  Table2,
   Check,
   AlertTriangle,
   Copy,
@@ -19,11 +20,15 @@ import { supabase } from '../lib/supabase'
 import {
   fetchPersonasList,
   fetchParticipacionesList,
+  useParticipacionesQuery,
 } from '../core/queries/useAppQueries'
 import { invalidateAppQueries, QUERY_KEYS } from '../core/queryClient'
 import { MESES, formatFechaHora } from '../lib/fechas'
 import { normalizarTipo } from '../lib/asignacionesSugeridas'
 import { PESO_MAP } from '../components/matriz/matrizUtils'
+import { getAniosDisponibles } from '../lib/matrizReworkUtils'
+import { construirCSVVistaCruzada } from '../lib/exportarVistaCruzada'
+import { useConfiguracion } from '../hooks/useConfiguracion'
 import { useToast } from '../hooks/useToast'
 import { useDragDrop } from '../hooks/useDragDrop'
 import { useConfirm } from '../hooks/useConfirm'
@@ -134,6 +139,22 @@ function HeadersWarning({ type, headers }) {
 }
 
 export default function Exportar() {
+  const { config } = useConfiguracion()
+  const { data: participacionesCache = [] } = useParticipacionesQuery()
+
+  const aniosDisponibles = useMemo(
+    () => getAniosDisponibles(participacionesCache, config?.anioEnCurso),
+    [participacionesCache, config?.anioEnCurso]
+  )
+
+  const defaultAnioCruzada =
+    config?.anioEnCurso && /^\d{4}$/.test(String(config.anioEnCurso).trim())
+      ? String(config.anioEnCurso).trim()
+      : String(new Date().getFullYear())
+
+  const [anioCruzadaOverride, setAnioCruzadaOverride] = useState(null)
+  const anioCruzada = anioCruzadaOverride ?? defaultAnioCruzada
+
   const [loading, setLoading] = useState('')
   const [mesInicio, setMesInicio] = useState('')
   const [mesFin, setMesFin] = useState('')
@@ -307,6 +328,42 @@ export default function Exportar() {
     } catch (err) {
       console.error(err)
       toastError('Error al exportar: ' + (err?.message || 'Error de red'))
+    } finally {
+      setLoading('')
+    }
+  }
+
+  async function exportVistaCruzadaCSV(alcance = 'ambos') {
+    setLoading('cruzada-' + alcance)
+    try {
+      const [personas, participaciones] = await Promise.all([
+        fetchPersonasList(),
+        fetchParticipacionesList(),
+      ])
+
+      const { csv, filename, totalFilasPersonas } = construirCSVVistaCruzada({
+        personas,
+        participaciones,
+        alcance,
+        anio: anioCruzada,
+      })
+
+      if (totalFilasPersonas === 0) {
+        warning('No hay participantes registrados para el grupo seleccionado')
+        return
+      }
+
+      downloadCSV(csv, filename)
+      const etiquetaAlcance =
+        alcance === 'Mat'
+          ? 'Matriculados'
+          : alcance === 'Anc/SM'
+            ? 'SM / Ancianos'
+            : 'Ambos (separados)'
+      success(`Vista cruzada descargada (${etiquetaAlcance} · ${totalFilasPersonas} participantes)`)
+    } catch (err) {
+      console.error('Error al exportar vista cruzada:', err)
+      toastError('Error al exportar vista cruzada: ' + (err?.message || 'Error de red'))
     } finally {
       setLoading('')
     }
@@ -779,7 +836,89 @@ export default function Exportar() {
             </div>
           </div>
 
-          {/* Card 3: Backups SQL / JSON */}
+          {/* Card 3: Vista Cruzada (Matriz Anual) */}
+          <div className="p-5 rounded-2xl bg-surface border border-border shadow-2xs space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-border/80">
+              <div className="flex items-center gap-2">
+                <Table2 className="w-4 h-4 text-accent" />
+                <h3 className="font-display text-base font-medium text-text1">
+                  Vista Cruzada (Matriz Anual)
+                </h3>
+              </div>
+              <Badge variant="neutral" size="xs">
+                CSV UTF-8 · Sin colores
+              </Badge>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <p className="text-[11px] text-text2 leading-relaxed">
+                Nombres en filas y meses en columnas (Enero–Diciembre + Total), en texto plano sin colores. Incluye participantes activos e inactivos.
+              </p>
+
+              {/* Selector de Año */}
+              <div className="p-3 rounded-xl bg-surface-alt/70 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="font-medium text-text2 text-xs">
+                  Año de la matriz:
+                </span>
+                <div className="w-full sm:w-44">
+                  <Select
+                    value={anioCruzada}
+                    onChange={e => setAnioCruzadaOverride(e.target.value)}
+                    size="sm"
+                    aria-label="Año de la vista cruzada"
+                  >
+                    {aniosDisponibles.map(y => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                    <option value="ALL">Todos los años</option>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-surface-alt/70 border border-border">
+                <div>
+                  <strong className="text-text1 block">Ambos (Separados)</strong>
+                  <span className="text-[11px] text-text3">
+                    Matriculados, fila en blanco y debajo SM / Ancianos
+                  </span>
+                </div>
+                <Button
+                  variant="accent"
+                  size="sm"
+                  icon={Download}
+                  loading={isLoading('cruzada-ambos')}
+                  onClick={() => exportVistaCruzadaCSV('ambos')}
+                >
+                  Descargar ambos
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={Download}
+                  loading={isLoading('cruzada-Mat')}
+                  onClick={() => exportVistaCruzadaCSV('Mat')}
+                >
+                  Solo Matriculados
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={Download}
+                  loading={isLoading('cruzada-Anc/SM')}
+                  onClick={() => exportVistaCruzadaCSV('Anc/SM')}
+                >
+                  Solo SM / Ancianos
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 4: Backups SQL / JSON */}
           <div className="p-5 rounded-2xl bg-surface border border-border shadow-2xs space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-border/80">
               <div className="flex items-center gap-2">

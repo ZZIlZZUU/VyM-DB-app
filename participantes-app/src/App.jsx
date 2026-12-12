@@ -16,7 +16,12 @@ import ConfirmDialog from './components/ConfirmDialog'
 import Sidebar from './components/Sidebar'
 import Header from './components/Header'
 import BottomNavBar from './environments/mobile/shell/BottomNavBar'
-import { SkeletonList } from './components/Skeleton'
+import {
+  SkeletonList,
+  SkeletonPrograma,
+  SkeletonCalendario,
+  SkeletonMatrizAnual,
+} from './components/Skeleton'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import { EmptyState } from './components/ui/EmptyState'
 import { Dialog } from './components/ui/Dialog'
@@ -519,7 +524,19 @@ export default function App() {
         <main id="app-main" className="flex-1 overflow-y-auto p-4 sm:p-6 pb-24 md:pb-6">
           <div key={view} className="w-full animate-view-fade">
             <ErrorBoundary title="Error al cargar la sección">
-              <Suspense fallback={<SkeletonList rows={6} cols={4} />}>
+              <Suspense
+                fallback={
+                  view === 'programa' ? (
+                    <SkeletonPrograma cards={5} />
+                  ) : view === 'calendario' ? (
+                    <SkeletonCalendario standalone />
+                  ) : view === 'editable' ? (
+                    <SkeletonMatrizAnual standalone />
+                  ) : (
+                    <SkeletonList rows={6} cols={4} />
+                  )
+                }
+              >
                 {renderView()}
               </Suspense>
             </ErrorBoundary>

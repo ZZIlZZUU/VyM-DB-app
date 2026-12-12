@@ -420,4 +420,62 @@ describe('generadorS140Xml — Personalización de plantilla (colores, densidad 
     expect(zipSinImg.file('word/document.xml').asText()).not.toContain('<w:drawing>')
     expect(zipSinImg.file('word/document.xml').asText()).toContain('Haz de Jehová tu mayor alegría')
   })
+
+  it('genera bloque XML para Asamblea Regional con lugar y Conmemoración con lugar en .docx', () => {
+    const rutaPlantilla = path.resolve(__dirname, '../../public/S-140_plantilla.docx')
+    const buffer = fs.readFileSync(rutaPlantilla)
+
+    const semanaAR = {
+      fecha_inicio: '2026-07-13',
+      fecha_fin: '2026-07-19',
+      capitulo_biblico: 'ISAÍAS 1-3',
+      esAsamblea: true,
+      asamblea: {
+        tipo_evento: 'asamblea_regional',
+        esRegional: true,
+        anio_servicio: '2026',
+        tema: 'Felices para siempre',
+        fecha_legible: '17 Jul 2026 – 19 Jul 2026',
+        hora_inicio: '09:20',
+        hora_inicio_12: '9:20 a. m.',
+        lugar: 'Estadio Metropolitano',
+        tienePrograma: true,
+        indicaciones_busqueda: {
+          jwLibrary: 'Biblioteca → Programas → “Programa de la asamblea regional 2026”',
+          jwOrg: 'jw.org → Biblioteca → Programas',
+          urlCorta: 'jw.org/es/biblioteca/programas',
+        },
+      },
+    }
+
+    const semanaConm = {
+      fecha_inicio: '2026-03-30',
+      fecha_fin: '2026-04-05',
+      capitulo_biblico: 'ISAÍAS 53',
+      esConmemoracion: true,
+      conmemoracion: {
+        titulo_evento: 'Conmemoración de la muerte de Cristo',
+        fecha_legible: '2 Abr 2026',
+        hora_inicio: '19:30',
+        hora_inicio_12: '7:30 p. m.',
+        lugar: 'Salón del Reino El Recreo',
+      },
+    }
+
+    const zip = crearDocxNativo({
+      PizZip,
+      templateArrayBuffer: buffer,
+      congregacion: 'Congregación El Recreo',
+      semanas: [semanaAR, semanaConm],
+      config: '19:00',
+    })
+
+    const docXml = zip.file('word/document.xml').asText()
+    expect(docXml).toContain('ASAMBLEA REGIONAL')
+    expect(docXml).toContain('Felices para siempre')
+    expect(docXml).toContain('Estadio Metropolitano')
+    expect(docXml).toContain('CONMEMORACIÓN')
+    expect(docXml).toContain('Conmemoración de la muerte de Cristo')
+    expect(docXml).toContain('Salón del Reino El Recreo')
+  })
 })

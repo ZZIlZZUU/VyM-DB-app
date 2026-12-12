@@ -50,6 +50,33 @@ function calcularAnioServicio(fechaIso?: string, anioServicioInput?: string): An
   }
 }
 
+function calcularAnioCalendario(fechaIso?: string, anioInput?: string): AnioServicioInfo {
+  let y: number
+  const trimmed = String(anioInput || '').trim()
+  if (/^\d{4}$/.test(trimmed)) {
+    y = parseInt(trimmed, 10)
+  } else {
+    const match = String(fechaIso || '').trim().match(/^(\d{4})/)
+    y = match ? parseInt(match[1], 10) : new Date().getFullYear()
+  }
+  return {
+    anioInicio: y,
+    anioFin: y,
+    anioServicio: String(y),
+    sufijo: String(y).slice(-2),
+  }
+}
+
+function calcularPeriodoPrograma(
+  tipo: string,
+  fechaIso?: string,
+  anioServicioInput?: string
+): AnioServicioInfo {
+  if (tipo === 'asamblea_regional') {
+    return calcularAnioCalendario(fechaIso, anioServicioInput)
+  }
+  return calcularAnioServicio(fechaIso, anioServicioInput)
+}
 function construirPubCode(tipo: string, subtipo: string | null, sufijo: string): string | null {
   if (tipo === 'asamblea_circuito') {
     if (subtipo === 'con_sucursal') return `ca-brpgm${sufijo}`
@@ -118,7 +145,22 @@ function normalizarHora24(horaRaw = '', esTarde = false): string {
   return `${String(h).padStart(2, '0')}:${min}`
 }
 
-function construirIndicaciones(tituloPublicacion: string, anioServicio: string, subtipo: string | null) {
+function construirIndicaciones(
+  tituloPublicacion: string,
+  anioServicio: string,
+  subtipo: string | null,
+  tipo = 'asamblea_circuito'
+) {
+  if (tipo === 'asamblea_regional') {
+    const nombreBuscable =
+      tituloPublicacion || `Programa de la asamblea regional ${anioServicio}`
+    return {
+      jwLibrary: `Biblioteca → Programas → “${nombreBuscable}”`,
+      jwOrg: 'jw.org → Biblioteca → Programas',
+      urlCorta: 'jw.org/es/biblioteca/programas',
+    }
+  }
+
   const modalidadLabel =
     subtipo === 'con_sucursal'
       ? 'con representante de la sucursal'
@@ -279,28 +321,37 @@ async function fetchJWOrgProgramData(pubCode: string, tipo: string, subtipo: str
   ])
 
   const finderOk = Boolean(finderRes && finderRes.ok)
-  if (!pubMedia && !finderOk) {
+  const finderFinalUrl = finderOk && finderRes ? finderRes.url || finderUrl : ''
+  // JW.org /finder redirige a la portada (/es/) con HTTP 200 cuando un pub futuro aún no existe
+  const finderEsPaginaPrograma = Boolean(
+    finderFinalUrl && /\/biblioteca\/programas\/.+/i.test(finderFinalUrl)
+  )
+  if (!pubMedia && !finderEsPaginaPrograma) {
     return null
   }
 
-  let jwOrgUrl = finderUrl
+  const esRegional = tipo === 'asamblea_regional'
+  let jwOrgUrl = finderEsPaginaPrograma ? finderFinalUrl : finderUrl
   let ogTitle = ''
   let ogDesc = ''
   let ogImage = ''
   let tema = ''
   let textoBiblico = ''
-  let horaInicio = '09:40'
+  let horaInicio = esRegional ? '09:20' : '09:40'
   let horaFin = ''
 
-  if (finderOk && finderRes) {
-    jwOrgUrl = finderRes.url || finderUrl
+  if (finderEsPaginaPrograma && finderRes) {
     const html = await finderRes.text()
     ogTitle = extraerMetaContent(html, 'og:title')
     ogDesc = extraerMetaContent(html, 'og:description')
     ogImage = extraerMetaContent(html, 'og:image')
     tema = extraerTemaDesdeHtml(html, ogDesc)
+    if (!tema && ogTitle) {
+      const mTitle = ogTitle.match(/[“"«]([^”"»]{3,160})[”"»]/)
+      if (mTitle?.[1]) tema = limpiarComillasTema(mTitle[1])
+    }
 
-    // Seguir el primer sub-enlace de artículo del programa para obtener texto bíblico y horarios
+    // Seguir el sub-enlace principal del programa (en AR preferimos /viernes/) para extraer horarios y texto bíblico
     try {
       const basePath = new URL(jwOrgUrl).pathname
       const linkMatches = html.matchAll(/href="(\/es\/biblioteca\/programas\/[^"]+)"/gi)
@@ -311,7 +362,11 @@ async function fetchJWOrgProgramData(pubCode: string, tipo: string, subtipo: str
           subLinks.push(href)
         }
       }
-      const subUrl = subLinks.find(u => !/anote-las-respuestas/i.test(u)) || subLinks[0]
+      const subUrl = esRegional
+        ? subLinks.find(u => /\/viernes\/?$/i.test(u)) ||
+          subLinks.find(u => !/informacion-asistentes/i.test(u)) ||
+          subLinks[0]
+        : subLinks.find(u => !/anote-las-respuestas/i.test(u)) || subLinks[0]
       if (subUrl) {
         const subRes = await fetch(`https://www.jw.org${subUrl}`, {
           headers: {
@@ -322,8 +377,8 @@ async function fetchJWOrgProgramData(pubCode: string, tipo: string, subtipo: str
         if (subRes.ok) {
           const subHtml = await subRes.text()
           const detalle = extraerDetalleDesdeSubpagina(subHtml)
-          if (!tema && detalle.temaSub) tema = detalle.temaSub
-          if (detalle.textoBiblico) textoBiblico = detalle.textoBiblico
+          if (!tema && !esRegional && detalle.temaSub) tema = detalle.temaSub
+          if (!esRegional && detalle.textoBiblico) textoBiblico = detalle.textoBiblico
           if (detalle.horaInicio) horaInicio = detalle.horaInicio
           if (detalle.horaFin) horaFin = detalle.horaFin
         }
@@ -336,7 +391,9 @@ async function fetchJWOrgProgramData(pubCode: string, tipo: string, subtipo: str
   const tituloPublicacion =
     pubMedia?.pubName ||
     ogTitle ||
-    `Programa de la asamblea de circuito ${anioServicio}`
+    (esRegional
+      ? `Programa de la asamblea regional ${anioServicio}`
+      : `Programa de la asamblea de circuito ${anioServicio}`)
 
   const imagenPortadaUrl = pubMedia?.pubImage?.url || ''
   const imagenUrl = ogImage || imagenPortadaUrl || ''
@@ -345,19 +402,24 @@ async function fetchJWOrgProgramData(pubCode: string, tipo: string, subtipo: str
   return {
     pub_code: pubCode.toLowerCase(),
     tipo_asamblea: tipo,
-    subtipo,
+    subtipo: esRegional ? null : subtipo,
     anio_servicio: anioServicio,
     titulo_publicacion: tituloPublicacion,
     tema: tema || null,
     texto_biblico: textoBiblico || null,
-    hora_inicio: horaInicio || '09:40',
+    hora_inicio: horaInicio || (esRegional ? '09:20' : '09:40'),
     hora_fin: horaFin || null,
     imagen_url: imagenUrl || null,
     imagen_portada_url: imagenPortadaUrl || null,
     jw_org_url: jwOrgUrl,
     jw_finder_url: finderUrl,
     pdf_url: pdfUrl || null,
-    indicaciones_busqueda: construirIndicaciones(tituloPublicacion, anioServicio, subtipo),
+    indicaciones_busqueda: construirIndicaciones(
+      tituloPublicacion,
+      anioServicio,
+      esRegional ? null : subtipo,
+      tipo
+    ),
   }
 }
 
@@ -402,8 +464,8 @@ async function obtenerOActualizarPrograma(
   params: { tipo: string; subtipo: string | null; fecha?: string; anio_servicio?: string; force?: boolean }
 ) {
   const { tipo, subtipo, fecha, anio_servicio, force = false } = params
-  const infoAnio = calcularAnioServicio(fecha, anio_servicio)
-  const pubCode = construirPubCode(tipo, subtipo, infoAnio.sufijo)
+  const infoAnio = calcularPeriodoPrograma(tipo, fecha, anio_servicio)
+  const pubCode = construirPubCode(tipo, tipo === 'asamblea_regional' ? null : subtipo, infoAnio.sufijo)
   if (!pubCode) {
     return { status: 'invalid_params', error: 'Tipo o subtipo de asamblea no válido' }
   }
@@ -496,17 +558,17 @@ Deno.serve(async (req: Request) => {
       body = await req.json().catch(() => ({}))
     }
 
-    // MODO 1: Sincronización de catálogo (año de servicio actual + siguiente para ambas modalidades AC)
+    // MODO 1: Sincronización de catálogo (AC actual+siguiente y AR año calendario actual+siguiente)
     if (body?.sync === true) {
       const actual = calcularAnioServicio()
-      const anios = [
+      const aniosAC = [
         actual.anioServicio,
         `${actual.anioInicio + 1}-${actual.anioFin + 1}`,
       ]
       const subtipos: SubtipoAC[] = ['con_sc', 'con_sucursal']
       const resultados: any[] = []
 
-      for (const anio of anios) {
+      for (const anio of aniosAC) {
         for (const subtipo of subtipos) {
           const r = await obtenerOActualizarPrograma(adminClient, {
             tipo: 'asamblea_circuito',
@@ -516,6 +578,17 @@ Deno.serve(async (req: Request) => {
           })
           if (r.programa) resultados.push(r.programa)
         }
+      }
+
+      const anioCal = new Date().getFullYear()
+      for (const y of [String(anioCal), String(anioCal + 1)]) {
+        const r = await obtenerOActualizarPrograma(adminClient, {
+          tipo: 'asamblea_regional',
+          subtipo: null,
+          anio_servicio: y,
+          force: Boolean(body?.force),
+        })
+        if (r.programa) resultados.push(r.programa)
       }
 
       return new Response(

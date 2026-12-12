@@ -10,7 +10,10 @@ import {
   resolverColoresPlantilla,
   resolverSemanasPorPagina,
 } from '../lib/s140PlantillaConfig'
-import { resolverDatosAsambleaEvento } from '../lib/programasAsamblea'
+import {
+  resolverDatosAsambleaEvento,
+  resolverDatosConmemoracionEvento,
+} from '../lib/programasAsamblea'
 
 /**
  * Obtiene el día exacto de la reunión (Martes por defecto o fecha_efectiva si fue desplazada)
@@ -204,9 +207,93 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
     </colgroup>
   )
 
-  // Si la semana es una asamblea o reunión cancelada, renderizar bloque de aviso oficial
-  if (semana.esAsamblea || semana.esCancelada) {
+  // Si la semana es una asamblea, conmemoración o reunión cancelada, renderizar bloque de aviso oficial
+  if (semana.esAsamblea || semana.esConmemoracion || semana.esCancelada) {
     const esAsamb = semana.esAsamblea
+    const esConm = semana.esConmemoracion
+    const esMonocromo = tpl.paletaId === 'monocromo'
+
+    if (esConm) {
+      const conm =
+        semana.conmemoracion ||
+        (semana.evento ? resolverDatosConmemoracionEvento(semana.evento) : null)
+      const tituloConm =
+        conm?.titulo_evento || semana.tb_titulo || 'Conmemoración de la muerte de Cristo'
+
+      return (
+        <div className="s140-semana-bloque text-zinc-950 text-[12.5px] leading-[1.22] select-text">
+          <table className="w-full border-collapse table-fixed bg-white">
+            {colgroup}
+            <tbody>
+              <tr>
+                <td
+                  colSpan={colSpanCompleto}
+                  className="s140-fuente-serif py-[3px] font-bold text-[12.5px] text-zinc-950 border-b border-zinc-200 pb-1.5"
+                >
+                  <span>{fechaTexto}</span>
+                  {capituloTexto && <span className="ml-5">{capituloTexto}</span>}
+                </td>
+              </tr>
+              <tr>
+                <td colSpan={colSpanCompleto} className="pt-2">
+                  <div
+                    className={`rounded-lg border overflow-hidden px-5 py-6 text-center space-y-2 ${
+                      esMonocromo
+                        ? 'bg-zinc-50 border-zinc-300 text-zinc-950'
+                        : 'bg-rose-50/45 border-rose-200/90 text-zinc-950'
+                    }`}
+                  >
+                    <div
+                      className={`text-[10px] font-bold uppercase tracking-widest ${
+                        esMonocromo ? 'text-zinc-600' : 'text-rose-800'
+                      }`}
+                    >
+                      CONMEMORACIÓN
+                    </div>
+
+                    <div className="s140-fuente-titulo text-[17px] font-bold tracking-tight text-zinc-950 leading-snug">
+                      {tituloConm}
+                    </div>
+
+                    {(conm?.fecha_legible || conm?.hora_inicio_12) && (
+                      <div className="pt-0.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[12.5px] font-semibold text-zinc-900">
+                        {conm.fecha_legible && (
+                          <span className="capitalize">{conm.fecha_legible}</span>
+                        )}
+                        {conm.fecha_legible && conm.hora_inicio_12 && (
+                          <span className="text-zinc-400">•</span>
+                        )}
+                        {conm.hora_inicio_12 && (
+                          <span>{`Hora: ${conm.hora_inicio_12}`}</span>
+                        )}
+                      </div>
+                    )}
+
+                    {conm?.lugar && (
+                      <div className="text-[12px] text-zinc-800">
+                        <span className="font-bold text-zinc-900">Lugar:</span>{' '}
+                        {conm.lugar}
+                      </div>
+                    )}
+
+                    <div className="text-[10.5px] text-zinc-600 pt-0.5">
+                      Evento especial — Sin reunión ordinaria de entre semana
+                    </div>
+
+                    {conm?.descripcion && (
+                      <p className="text-[11px] text-zinc-700 mt-1 max-w-lg mx-auto leading-snug">
+                        {conm.descripcion}
+                      </p>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )
+    }
+
     const asamblea =
       esAsamb
         ? semana.asamblea || (semana.evento ? resolverDatosAsambleaEvento(semana.evento) : null)
@@ -216,36 +303,53 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
         (asamblea.tienePrograma ||
           asamblea.subtipo ||
           asamblea.hora_inicio ||
+          asamblea.lugar ||
           asamblea.imagen?.dataUrl ||
           asamblea.imagen_url)
     )
-    const esMonocromo = tpl.paletaId === 'monocromo'
 
     if (esAsamb && esAsambleaEnriquecida) {
+      const esReg = Boolean(asamblea.esRegional)
       const imgSrc =
         tpl.mostrarImagenAsamblea !== false
           ? asamblea.imagen?.dataUrl || asamblea.imagen_url || ''
           : ''
       const subtituloTipo = [
-        asamblea.esRegional ? 'ASAMBLEA REGIONAL' : 'ASAMBLEA DE CIRCUITO',
-        asamblea.subtipo_label ? asamblea.subtipo_label.toUpperCase() : '',
+        esReg ? 'ASAMBLEA REGIONAL' : 'ASAMBLEA DE CIRCUITO',
+        !esReg && asamblea.subtipo_label ? asamblea.subtipo_label.toUpperCase() : '',
         asamblea.anio_servicio ? `(${asamblea.anio_servicio})` : '',
       ]
         .filter(Boolean)
         .join(' · ')
       const tituloPrincipal = asamblea.tema
         ? `“${asamblea.tema}”`
-        : semana.tb_titulo || asamblea.titulo_evento || 'ASAMBLEA DE CIRCUITO'
+        : semana.tb_titulo || asamblea.titulo_evento || (esReg ? 'ASAMBLEA REGIONAL' : 'ASAMBLEA DE CIRCUITO')
+
+      const cardColorClass = esMonocromo
+        ? 'bg-zinc-50 border-zinc-300 text-zinc-950'
+        : esReg
+        ? 'bg-sky-50/45 border-sky-200/90 text-zinc-950'
+        : 'bg-purple-50/45 border-purple-200/90 text-zinc-950'
+      const eyebrowColorClass = esMonocromo
+        ? 'text-zinc-600'
+        : esReg
+        ? 'text-sky-800'
+        : 'text-purple-800'
+      const dividerColorClass = esMonocromo
+        ? 'border-zinc-300 text-zinc-700'
+        : esReg
+        ? 'border-sky-200/80 text-zinc-700'
+        : 'border-purple-200/80 text-zinc-700'
 
       return (
-        <div className="s140-semana-bloque text-zinc-950 text-[13px] sm:text-[13.5px] leading-snug select-text">
+        <div className="s140-semana-bloque text-zinc-950 text-[12.5px] leading-[1.22] select-text">
           <table className="w-full border-collapse table-fixed bg-white">
             {colgroup}
             <tbody>
               <tr>
                 <td
                   colSpan={colSpanCompleto}
-                  className="s140-fuente-serif py-[3px] font-bold text-[13px] sm:text-[13.5px] text-zinc-950 border-b border-zinc-200 pb-1.5"
+                  className="s140-fuente-serif py-[3px] font-bold text-[12.5px] text-zinc-950 border-b border-zinc-200 pb-1.5"
                 >
                   <span>{fechaTexto}</span>
                   {capituloTexto && <span className="ml-5">{capituloTexto}</span>}
@@ -256,11 +360,7 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
                   <div
                     className={`rounded-lg border overflow-hidden flex flex-col justify-between ${
                       porPagina === 1 ? 's140-asamblea-card-full' : 's140-asamblea-card-half'
-                    } ${
-                      esMonocromo
-                        ? 'bg-zinc-50 border-zinc-300 text-zinc-950'
-                        : 'bg-purple-50/45 border-purple-200/90 text-zinc-950'
-                    }`}
+                    } ${cardColorClass}`}
                   >
                     {imgSrc && (
                       <div className="s140-imagen-asamblea w-full px-4 pt-3.5 pb-1.5 flex items-center justify-center">
@@ -268,7 +368,7 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
                           src={imgSrc}
                           alt={asamblea.tema || asamblea.titulo_publicacion || 'Ilustración de asamblea'}
                           className={`w-auto max-w-full h-auto object-contain rounded-md border border-zinc-200/80 bg-white block mx-auto ${
-                            porPagina === 1 ? 'max-h-[82mm]' : 'max-h-[57mm]'
+                            porPagina === 1 ? 'max-h-[82mm]' : 'max-h-[55mm]'
                           }`}
                         />
                       </div>
@@ -276,11 +376,7 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
 
                     <div className="px-4 pt-1.5 pb-3 text-center flex-1 flex flex-col justify-between gap-1.5">
                       <div className="space-y-1">
-                        <div
-                          className={`text-[10px] font-bold uppercase tracking-wider ${
-                            esMonocromo ? 'text-zinc-600' : 'text-purple-800'
-                          }`}
-                        >
+                        <div className={`text-[10px] font-bold uppercase tracking-wider ${eyebrowColorClass}`}>
                           {subtituloTipo}
                         </div>
 
@@ -308,6 +404,13 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
                           </div>
                         )}
 
+                        {asamblea.lugar && (
+                          <div className="text-[11.5px] text-zinc-800">
+                            <span className="font-bold text-zinc-900">Lugar:</span>{' '}
+                            {asamblea.lugar}
+                          </div>
+                        )}
+
                         <div className="text-[10.5px] text-zinc-600">
                           Evento especial — Sin reunión ordinaria de entre semana
                         </div>
@@ -321,11 +424,7 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
 
                       {asamblea.indicaciones_busqueda && (
                         <div
-                          className={`mt-1.5 pt-2 border-t text-left text-[10.5px] leading-snug space-y-0.5 ${
-                            esMonocromo
-                              ? 'border-zinc-300 text-zinc-700'
-                              : 'border-purple-200/80 text-zinc-700'
-                          }`}
+                          className={`mt-1.5 pt-2 border-t text-left text-[10.5px] leading-snug space-y-0.5 ${dividerColorClass}`}
                         >
                           <div className="font-bold uppercase tracking-wider text-[9.5px] text-zinc-600">
                             Cómo encontrar el programa

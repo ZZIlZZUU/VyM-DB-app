@@ -76,7 +76,10 @@ export {
 }
 
 import { getImpactoEventoSemana } from './fechas.js'
-import { resolverDatosAsambleaEvento } from './programasAsamblea.js'
+import {
+  resolverDatosAsambleaEvento,
+  resolverDatosConmemoracionEvento,
+} from './programasAsamblea.js'
 
 export function buildDatosPlantilla(congregacion, semanas) {
   const datos = { congregacion }
@@ -190,8 +193,9 @@ export function buildDatosDesdeSupabase(semanas, partes, asignaciones, personas,
       }
     }).slice(0, 2) // max 2 slots VC en la plantilla
 
-    // Si la semana cancela la reunión de entre semana (Asamblea Regional, Asamblea de Circuito o Reunión Cancelada)
+    // Si la semana cancela la reunión de entre semana (Asamblea Regional, Asamblea de Circuito, Conmemoración o Reunión Cancelada)
     const esAsamblea = impacto.cancelaEntreSemana && impacto.esAsamblea
+    const esConmemoracion = impacto.cancelaEntreSemana && impacto.esConmemoracion
     const esCancelada = impacto.cancelaEntreSemana && impacto.esCancelada
     const esDesplazada = impacto.esDesplazada
     const esVisitaSC = impacto.esVisitaSC
@@ -240,6 +244,41 @@ export function buildDatosDesdeSupabase(semanas, partes, asignaciones, personas,
         tipo_evento:      evento?.tipo_evento,
         evento,
         asamblea,
+      }
+    }
+
+    if (esConmemoracion) {
+      const conmemoracion = resolverDatosConmemoracionEvento(evento)
+      const tituloConm = conmemoracion?.titulo_evento
+        ? conmemoracion.titulo_evento.toUpperCase()
+        : 'CONMEMORACIÓN DE LA MUERTE DE CRISTO'
+
+      return {
+        id:               s.id,
+        fecha:            fechaFormateada,
+        fecha_reunion:    fechaDiaReunion,
+        capitulo_biblico: capituloFormateado,
+        fecha_inicio:     fechaInicio,
+        fecha_fin:        fechaFin,
+        presidente:       '',
+        can_ap:           '',
+        oracion_ap:       '',
+        tb_titulo:        tituloConm,
+        tb_cond:          '',
+        pe_cond:          '',
+        lb_est:           '',
+        smt:              [],
+        can_vc:           '',
+        vc:               [],
+        ebc_cond:         '',
+        ebc_lect:         '',
+        ebc_hora_inicio:  null,
+        can_ci:           '',
+        oracion_ci:       '',
+        esConmemoracion:  true,
+        tipo_evento:      evento?.tipo_evento,
+        evento,
+        conmemoracion,
       }
     }
 
@@ -461,6 +500,7 @@ export async function generarYDescargarS140({
       s =>
         s &&
         !s.esAsamblea &&
+        !s.esConmemoracion &&
         !s.esCancelada &&
         ((tpl.mostrarImagenesEpub && !s.imagen?.dataUrl) ||
           (tpl.densidad !== 'baja' && !s.tb_desc && !s.tb_ref))

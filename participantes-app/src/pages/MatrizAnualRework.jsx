@@ -38,7 +38,7 @@ import {
   normalizarTipoMatriz,
   ordenarPersonasMatriz,
 } from '../lib/matrizReworkUtils'
-import { SkeletonList } from '../components/Skeleton'
+import { SkeletonMatrizAnual } from '../components/Skeleton'
 import { Button } from '../components/ui/Button'
 import { Badge } from '../components/ui/Badge'
 import { Input } from '../components/ui/Input'
@@ -1340,7 +1340,7 @@ export default function MatrizAnualRework({ onNavigate }) {
 
       {/* ── CONTENIDO PRINCIPAL: DESKTOP GRID vs MOBILE CARDS ── */}
       {loading ? (
-        <SkeletonList rows={8} cols={6} />
+        <SkeletonMatrizAnual rows={9} />
       ) : isDesktop ? (
         <div
           ref={containerRef}

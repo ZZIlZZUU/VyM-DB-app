@@ -76,6 +76,7 @@ export {
 }
 
 import { getImpactoEventoSemana } from './fechas.js'
+import { resolverDatosAsambleaEvento } from './programasAsamblea.js'
 
 export function buildDatosPlantilla(congregacion, semanas) {
   const datos = { congregacion }
@@ -206,7 +207,10 @@ export function buildDatosDesdeSupabase(semanas, partes, asignaciones, personas,
     )
 
     if (esAsamblea) {
-      const tituloAsamblea = impacto.tituloEvento
+      const asamblea = resolverDatosAsambleaEvento(evento, supabase)
+      const tituloAsamblea = asamblea?.tema
+        ? `${asamblea.esRegional ? 'ASAMBLEA REGIONAL' : 'ASAMBLEA DE CIRCUITO'}: ${asamblea.tema.toUpperCase()}`
+        : impacto.tituloEvento
         ? impacto.tituloEvento.toUpperCase()
         : 'ASAMBLEA'
 
@@ -235,6 +239,7 @@ export function buildDatosDesdeSupabase(semanas, partes, asignaciones, personas,
         esAsamblea:       true,
         tipo_evento:      evento?.tipo_evento,
         evento,
+        asamblea,
       }
     }
 
@@ -345,7 +350,7 @@ export function buildDatosDesdeSupabase(semanas, partes, asignaciones, personas,
 import { supabase } from './supabase'
 import { parseConfigRows } from '../hooks/useConfiguracion'
 import { normalizarPlantillaS140 } from './s140PlantillaConfig.js'
-import { enriquecerSemanasConEpub } from './s140EpubEnricher.js'
+import { enriquecerSemanasConEpub, enriquecerSemanasConAsambleas } from './s140EpubEnricher.js'
 
 const REGEX_CAMPOS_SERIF =
   /\{\$s\d+_(fecha|presidente|oracion_ap|tb_cond|pe_cond|lb_est|smt[1-4]_est|smt[1-4]_ayu|vc[1-2]_cond|ebc_cond|ebc_lect|oracion_ci)\$\}/
@@ -469,6 +474,29 @@ export async function generarYDescargarS140({
         semanasParaExportar = semanasEnriquecidas
       } catch (enrichErr) {
         console.warn('[generarS140] No se pudo enriquecer desde EPUB:', enrichErr)
+      }
+    }
+  }
+
+  // Hidratar ilustraciones de asambleas para incrustarlas en Word (.docx) sin CORS
+  if (modo !== 'clasico' && tpl.mostrarImagenAsamblea !== false) {
+    const necesitaAsambleaImg = (semanasParaExportar || []).some(
+      s =>
+        s?.esAsamblea &&
+        s.asamblea &&
+        !s.asamblea.imagen?.base64 &&
+        !s.asamblea.imagen?.dataUrl &&
+        (s.asamblea.imagen_storage_path || s.asamblea.imagen_url)
+    )
+    if (necesitaAsambleaImg) {
+      try {
+        const { semanasEnriquecidas } = await enriquecerSemanasConAsambleas({
+          semanas: semanasParaExportar,
+          supabaseClient: supabase,
+        })
+        semanasParaExportar = semanasEnriquecidas
+      } catch (asambErr) {
+        console.warn('[generarS140] No se pudo hidratar imagen de asamblea:', asambErr)
       }
     }
   }

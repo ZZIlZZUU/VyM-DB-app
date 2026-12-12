@@ -346,4 +346,78 @@ describe('generadorS140Xml — Personalización de plantilla (colores, densidad 
     expect(docXml).toContain('w:fill="5C5D5F"')
     expect(zip.file('word/footer1.xml').asText()).not.toContain('S-140')
   })
+
+  it('incrusta ilustración, tema, hora e indicaciones de Asamblea de Circuito en el .docx nativo por defecto', () => {
+    const rutaPlantilla = path.resolve(__dirname, '../../public/S-140_plantilla.docx')
+    const buffer = fs.readFileSync(rutaPlantilla)
+
+    const semanaAsambleaEnriquecida = {
+      fecha_inicio: '2026-11-09',
+      fecha_fin: '2026-11-15',
+      capitulo_biblico: 'JEREMÍAS 51',
+      esAsamblea: true,
+      tb_titulo: 'ASAMBLEA DE CIRCUITO: HAZ DE JEHOVÁ TU MAYOR ALEGRÍA',
+      asamblea: {
+        tipo_evento: 'asamblea_circuito',
+        esCircuito: true,
+        esRegional: false,
+        subtipo: 'con_sucursal',
+        subtipo_label: 'Con Representante de la Sucursal',
+        anio_servicio: '2026-2027',
+        tema: 'Haz de Jehová tu mayor alegría',
+        texto_biblico: 'Salmo 37:4',
+        fecha_legible: 'domingo, 15 de noviembre de 2026',
+        hora_inicio: '09:40',
+        hora_inicio_12: '9:40 a. m.',
+        descripcion: 'Salón de Asambleas Norte',
+        tienePrograma: true,
+        indicaciones_busqueda: {
+          jwLibrary:
+            'Biblioteca → Programas → “Programa de la asamblea de circuito con representante de la sucursal 2026-2027”',
+          jwOrg: 'jw.org → Biblioteca → Programas',
+          urlCorta: 'jw.org/es/biblioteca/programas',
+        },
+        imagen: {
+          filename: 'ca-brpgm27_banner.png',
+          mimeType: 'image/png',
+          base64: pngBase64,
+          dataUrl: `data:image/png;base64,${pngBase64}`,
+          width: 1200,
+          height: 600,
+        },
+      },
+    }
+
+    const zipConImg = crearDocxNativo({
+      PizZip,
+      templateArrayBuffer: buffer,
+      congregacion: 'Congregación El Recreo',
+      semanas: [semanaAsambleaEnriquecida],
+      config: '19:00',
+    })
+
+    const docXml = zipConImg.file('word/document.xml').asText()
+    expect(zipConImg.file('word/media/s140_week_1.png')).toBeTruthy()
+    expect(docXml).toContain('<w:drawing>')
+    expect(docXml).toContain('CON REPRESENTANTE DE LA SUCURSAL')
+    expect(docXml).toContain('Haz de Jehová tu mayor alegría')
+    expect(docXml).toContain('Salmo 37:4')
+    expect(docXml).toContain('Inicio: 9:40 a. m.')
+    expect(docXml).toContain('CÓMO ENCONTRAR EL PROGRAMA')
+    expect(docXml).toContain('JW Library:')
+    expect(docXml).toContain('jw.org/es/biblioteca/programas')
+
+    // Cuando mostrarImagenAsamblea = false, no se incrusta la imagen pero sí todo el texto
+    const zipSinImg = crearDocxNativo({
+      PizZip,
+      templateArrayBuffer: buffer,
+      congregacion: 'Congregación El Recreo',
+      semanas: [semanaAsambleaEnriquecida],
+      config: '19:00',
+      plantilla: { mostrarImagenAsamblea: false },
+    })
+    expect(zipSinImg.file('word/media/s140_week_1.png')).toBeFalsy()
+    expect(zipSinImg.file('word/document.xml').asText()).not.toContain('<w:drawing>')
+    expect(zipSinImg.file('word/document.xml').asText()).toContain('Haz de Jehová tu mayor alegría')
+  })
 })

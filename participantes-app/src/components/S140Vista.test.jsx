@@ -124,4 +124,61 @@ describe('S140Vista — Opciones de plantilla', () => {
     expect(htmlDensa).not.toContain('S-140-S 11/23')
     expect(htmlDensa).toContain('s140-separador-pagina')
   })
+
+  it('renderiza semana de Asamblea de Circuito enriquecida con ilustración por defecto e indicaciones JW Library / JW.org', () => {
+    const semanaAC = {
+      id: 'sem-ac',
+      fecha_inicio: '2026-11-09',
+      fecha_fin: '2026-11-15',
+      capitulo_biblico: 'JEREMÍAS 51',
+      esAsamblea: true,
+      tb_titulo: 'ASAMBLEA DE CIRCUITO: EL QUE CONFÍA EN JEHOVÁ ES FELIZ',
+      asamblea: {
+        tipo_evento: 'asamblea_circuito',
+        esCircuito: true,
+        esRegional: false,
+        subtipo: 'con_sc',
+        subtipo_label: 'Con el Superintendente de Circuito',
+        anio_servicio: '2026-2027',
+        tema: 'El que confía en Jehová es feliz',
+        texto_biblico: 'Proverbios 16:20',
+        fecha_legible: 'sábado, 14 de noviembre de 2026',
+        hora_inicio: '09:40',
+        hora_inicio_12: '9:40 a. m.',
+        descripcion: 'Salón de Asambleas Central',
+        imagen: { dataUrl: pngDataUrl },
+        tienePrograma: true,
+        indicaciones_busqueda: {
+          jwLibrary: 'Biblioteca → Programas → “Programa de la asamblea de circuito 2026-2027”',
+          jwOrg: 'jw.org → Biblioteca → Programas',
+          urlCorta: 'jw.org/es/biblioteca/programas',
+        },
+      },
+    }
+
+    // Por defecto mostrarImagenAsamblea = true
+    const htmlConImg = renderToString(
+      <S140Vista semanas={[semanaAC]} nombreCongregacion="Congregación Prueba" />
+    )
+    expect(htmlConImg).toContain('CON EL SUPERINTENDENTE DE CIRCUITO')
+    expect(htmlConImg).toContain('El que confía en Jehová es feliz')
+    expect(htmlConImg).toContain('Proverbios 16:20')
+    expect(htmlConImg).toContain('Inicio: 9:40 a. m.')
+    expect(htmlConImg).toContain('Salón de Asambleas Central')
+    expect(htmlConImg).toContain('Cómo encontrar el programa')
+    expect(htmlConImg).toContain('JW Library:')
+    expect(htmlConImg).toContain('jw.org/es/biblioteca/programas')
+    expect(htmlConImg).toContain('<img ')
+
+    // Respetar el interruptor mostrarImagenAsamblea = false
+    const htmlSinImg = renderToString(
+      <S140Vista
+        semanas={[semanaAC]}
+        nombreCongregacion="Congregación Prueba"
+        plantilla={{ mostrarImagenAsamblea: false }}
+      />
+    )
+    expect(htmlSinImg).toContain('El que confía en Jehová es feliz')
+    expect(htmlSinImg).not.toContain('<img ')
+  })
 })

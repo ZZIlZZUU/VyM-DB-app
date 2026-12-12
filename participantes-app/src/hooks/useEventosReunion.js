@@ -139,6 +139,22 @@ export function useEventosReunion() {
         descripcion: descFinal || null,
         nombre_visitante: nombreVisitante || null,
         oracion_visitante: oracionVisitante,
+        subtipo_evento: evento.subtipo_evento || null,
+        programa_asamblea_id: evento.programa_asamblea_id || null,
+        datos_programa: evento.datos_programa || null,
+      }
+
+      const payloadSinPrograma = {
+        semana_id: evento.semana_id || null,
+        tipo_evento: evento.tipo_evento,
+        titulo_evento: evento.titulo_evento?.trim(),
+        fecha_original: evento.fecha_original || null,
+        fecha_efectiva: evento.fecha_efectiva || null,
+        hora_efectiva: evento.hora_efectiva || null,
+        afecta_reunion: evento.afecta_reunion || 'entre_semana',
+        descripcion: descFinal || null,
+        nombre_visitante: nombreVisitante || null,
+        oracion_visitante: oracionVisitante,
       }
 
       const payloadSinColumnas = {
@@ -170,10 +186,20 @@ export function useEventosReunion() {
         }
       }
 
-      // Intentar primero con las nuevas columnas
+      // Intentar primero con todas las columnas (incluyendo programa de asamblea)
       res = await intentarGuardar(payloadConColumnas)
 
-      // Si falla por columna no encontrada en BD (migración no ejecutada aún), reintentar sin columnas
+      // Si falla porque las columnas de programa aún no existen en BD, reintentar sin ellas
+      if (
+        res.error &&
+        res.error.message?.includes('column') &&
+        /(subtipo_evento|programa_asamblea_id|datos_programa)/i.test(res.error.message)
+      ) {
+        console.warn('[useEventosReunion] Columnas de programa de asamblea no encontradas en DB, usando fallback')
+        res = await intentarGuardar(payloadSinPrograma)
+      }
+
+      // Si falla por columna visitante no encontrada en BD (migración no ejecutada aún), reintentar sin columnas
       if (res.error && res.error.message?.includes('column') && res.error.message?.includes('visitante')) {
         console.warn('[useEventosReunion] Columnas nuevas no encontradas en DB, usando fallback en descripcion')
         res = await intentarGuardar(payloadSinColumnas)

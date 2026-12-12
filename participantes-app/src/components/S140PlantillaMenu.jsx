@@ -229,6 +229,13 @@ export default function S140PlantillaMenu({
           </div>
 
           <SwitchRow
+            label="Ilustración en semanas de asamblea"
+            description="Muestra el banner oficial de JW.org en el aviso de asamblea"
+            checked={plantilla.mostrarImagenAsamblea !== false}
+            onChange={v => updateField({ mostrarImagenAsamblea: v })}
+          />
+
+          <SwitchRow
             label="Incluir ilustraciones semanales"
             description="Extrae la imagen de cada semana de la Guía EPUB"
             checked={plantilla.mostrarImagenesEpub}

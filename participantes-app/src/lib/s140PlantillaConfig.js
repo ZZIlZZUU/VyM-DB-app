@@ -48,6 +48,7 @@ export const DEFAULT_S140_PLANTILLA = {
   },
   mostrarIconosSeccion: true,
   mostrarImagenesEpub: false,
+  mostrarImagenAsamblea: true,
   estiloImagenEpub: 'banner', // 'banner' | 'lateral'
   densidad: 'baja', // 'baja' | 'media' | 'densa'
   semanasPorPagina: 'auto', // 'auto' | 1 | 2
@@ -127,6 +128,10 @@ export function normalizarPlantillaS140(raw) {
       typeof obj.mostrarImagenesEpub === 'boolean'
         ? obj.mostrarImagenesEpub
         : DEFAULT_S140_PLANTILLA.mostrarImagenesEpub,
+    mostrarImagenAsamblea:
+      typeof obj.mostrarImagenAsamblea === 'boolean'
+        ? obj.mostrarImagenAsamblea
+        : DEFAULT_S140_PLANTILLA.mostrarImagenAsamblea,
     estiloImagenEpub,
     densidad,
     semanasPorPagina,
@@ -211,6 +216,7 @@ export function sonPlantillasIguales(a, b) {
     na.coloresPersonalizados.vc === nb.coloresPersonalizados.vc &&
     na.mostrarIconosSeccion === nb.mostrarIconosSeccion &&
     na.mostrarImagenesEpub === nb.mostrarImagenesEpub &&
+    na.mostrarImagenAsamblea === nb.mostrarImagenAsamblea &&
     na.estiloImagenEpub === nb.estiloImagenEpub &&
     na.densidad === nb.densidad &&
     na.semanasPorPagina === nb.semanasPorPagina &&

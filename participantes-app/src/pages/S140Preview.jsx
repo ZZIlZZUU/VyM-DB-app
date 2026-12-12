@@ -23,7 +23,10 @@ import {
   resolverSemanasPorPagina,
   sonPlantillasIguales,
 } from '../lib/s140PlantillaConfig'
-import { enriquecerSemanasConEpub } from '../lib/s140EpubEnricher'
+import {
+  enriquecerSemanasConEpub,
+  enriquecerSemanasConAsambleas,
+} from '../lib/s140EpubEnricher'
 
 export default function S140Preview() {
   const location = useLocation()
@@ -51,6 +54,7 @@ export default function S140Preview() {
   const [saveStatus, setSaveStatus] = useState(null)
   const [epubStatus, setEpubStatus] = useState({ loading: false, stats: null })
   const hydratedKeyRef = useRef('')
+  const hydratedAsambleaKeyRef = useRef('')
 
   const [isLargeScreen, setIsLargeScreen] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -165,6 +169,47 @@ export default function S140Preview() {
     semanas,
     semanasEnriquecidas,
   ])
+
+  // Hidratación automática de ilustraciones de semanas de asamblea desde Supabase Storage
+  useEffect(() => {
+    if (plantilla.mostrarImagenAsamblea === false || semanas.length === 0) return
+
+    const base = semanasEnriquecidas || semanas
+    const asambleasPendientes = base.filter(
+      s =>
+        s?.esAsamblea &&
+        s.asamblea &&
+        !s.asamblea.imagen?.dataUrl &&
+        (s.asamblea.imagen_storage_path || s.asamblea.imagen_url)
+    )
+    if (asambleasPendientes.length === 0) return
+
+    const claveAsamb = asambleasPendientes
+      .map(s => `${s.id || s.fecha_inicio}:${s.asamblea.imagen_storage_path || s.asamblea.imagen_url}`)
+      .join('|')
+    if (hydratedAsambleaKeyRef.current === claveAsamb) return
+
+    let cancelled = false
+    async function hidratarAsambleas() {
+      try {
+        const { semanasEnriquecidas: nuevas } = await enriquecerSemanasConAsambleas({
+          semanas: base,
+          supabaseClient: supabase,
+        })
+        if (!cancelled) {
+          hydratedAsambleaKeyRef.current = claveAsamb
+          setSemanasEnriquecidas(nuevas)
+        }
+      } catch (err) {
+        console.warn('[S140Preview] Error hidratando imágenes de asamblea:', err)
+      }
+    }
+
+    hidratarAsambleas()
+    return () => {
+      cancelled = true
+    }
+  }, [plantilla.mostrarImagenAsamblea, semanas, semanasEnriquecidas])
 
   const semanasMostradas = semanasEnriquecidas || semanas
 
@@ -307,7 +352,7 @@ export default function S140Preview() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col selection:bg-emerald-500/20 print:bg-white print:text-black print:min-h-0">
+    <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col selection:bg-emerald-500/20 print:block print:bg-white print:text-black print:min-h-0">
       {/* ── BARRA SUPERIOR DE HERRAMIENTAS (Solo visible en pantalla) ── */}
       <header className="sticky top-0 z-50 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 px-4 sm:px-6 py-3 shadow-xs print:hidden">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -452,17 +497,19 @@ export default function S140Preview() {
 
       {/* ── SHEET MÓVIL / TABLET PARA PERSONALIZAR PLANTILLA ── */}
       {!isLargeScreen && (
-        <Sheet
-          isOpen={menuPlantillaOpen}
-          onClose={() => setMenuPlantillaOpen(false)}
-          title="Personalizar plantilla S-140"
-          description="Colores de cabeceras, imágenes del programa y densidad."
-          width="sm"
-        >
-          <div className="-mx-5 -my-4">
-            <S140PlantillaMenu {...menuProps} showHeader={false} />
-          </div>
-        </Sheet>
+        <div className="print:hidden">
+          <Sheet
+            isOpen={menuPlantillaOpen}
+            onClose={() => setMenuPlantillaOpen(false)}
+            title="Personalizar plantilla S-140"
+            description="Colores de cabeceras, imágenes del programa y densidad."
+            width="sm"
+          >
+            <div className="-mx-5 -my-4">
+              <S140PlantillaMenu {...menuProps} showHeader={false} />
+            </div>
+          </Sheet>
+        </div>
       )}
     </div>
   )

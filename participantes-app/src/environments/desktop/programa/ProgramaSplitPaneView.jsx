@@ -41,6 +41,7 @@ import { Badge } from '../../../components/ui/Badge'
 import { Input } from '../../../components/ui/Input'
 import { Select } from '../../../components/ui/Select'
 import FilaParteDesktop from './FilaParteDesktop'
+import AsambleaSemanaCard from '../../../components/programa/AsambleaSemanaCard'
 
 const SECCIONES_ORDEN = ['APERTURA', 'TB', 'SMT', 'VC', 'CIERRE']
 
@@ -1051,38 +1052,10 @@ export default function ProgramaSplitPaneView({
                           </div>
                         )}
 
-                        <div className="flex flex-col sm:flex-row items-start gap-4 p-5 rounded-xl bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/70 dark:border-purple-800/40 text-purple-950 dark:text-purple-100">
-                          <div className="p-3 rounded-xl bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 shrink-0">
-                            <Calendar className="w-6 h-6" />
-                          </div>
-                          <div className="space-y-1.5 flex-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-purple-200/60 dark:bg-purple-800/60 text-purple-900 dark:text-purple-200">
-                                {impacto.esAsamblea
-                                  ? impacto.evento?.tipo_evento === 'asamblea_regional'
-                                    ? 'Asamblea Regional'
-                                    : 'Asamblea de Circuito'
-                                  : 'Reunión Cancelada'}
-                              </span>
-                              {impacto.fechaEfectiva && (
-                                <span className="text-xs text-text3 font-mono">
-                                  {impacto.fechaEfectiva}
-                                </span>
-                              )}
-                            </div>
-                            <h4 className="text-base font-bold text-text1">
-                              {impacto.tituloEvento}
-                            </h4>
-                            {(impacto.motivo || impacto.descripcion) && (
-                              <p className="text-xs text-text2 leading-relaxed">
-                                {impacto.motivo || impacto.descripcion}
-                              </p>
-                            )}
-                            <p className="text-[11px] text-text3 pt-1">
-                              Durante esta semana no se programa la reunión de entre semana en la congregación.
-                            </p>
-                          </div>
-                        </div>
+                        <AsambleaSemanaCard
+                          impacto={impacto}
+                          notaFinal="Durante esta semana no se programa la reunión de entre semana en la congregación."
+                        />
                       </div>
                     ) : (
                       <>

@@ -6,6 +6,7 @@ import {
   resolverColoresPlantilla,
   resolverSemanasPorPagina,
 } from './s140PlantillaConfig.js'
+import { resolverDatosAsambleaEvento } from './programasAsamblea.js'
 
 // ── Helpers de fecha y texto para el S-140 ──────────────────
 export const MESES_S140 = [
@@ -118,8 +119,8 @@ export function base64ToUint8Array(base64 = '') {
 export function calcularDimensionesEmu(width = 800, height = 450, estilo = 'banner') {
   const w = Math.max(1, Number(width) || 800)
   const h = Math.max(1, Number(height) || 450)
-  const maxW = estilo === 'lateral' ? 1900000 : 5800000
-  const maxH = estilo === 'lateral' ? 1100000 : 1350000
+  const maxW = estilo === 'lateral' ? 1900000 : estilo === 'asamblea' ? 5600000 : 5800000
+  const maxH = estilo === 'lateral' ? 1100000 : estilo === 'asamblea' ? 2050000 : 1350000
   const scale = Math.min(maxW / w, maxH / h)
   return {
     cx: Math.max(91440, Math.round(w * scale)),
@@ -741,10 +742,234 @@ function generarFilaImagenXml({ rId, imagen, estilo = 'banner', docPrId = 100 })
 }
 
 /**
- * Genera el bloque compacto de aviso oficial cuando la semana es Asamblea o Reunión Cancelada.
+ * Genera el bloque de aviso oficial cuando la semana es Asamblea o Reunión Cancelada.
+ * Si la asamblea cuenta con datos del programa oficial (modalidad, tema, ilustración,
+ * fecha/hora e indicaciones JW Library / JW.org), construye una tarjeta enriquecida.
  */
-function generarFilasAvisoOficial(semana, fechaTexto, capituloTexto) {
+function generarFilasAvisoOficial(semana, fechaTexto, capituloTexto, tpl = null, opcionesXml = {}) {
   const esAsamb = semana.esAsamblea
+  const asamblea = esAsamb
+    ? semana.asamblea || (semana.evento ? resolverDatosAsambleaEvento(semana.evento) : null)
+    : null
+  const esAsambleaEnriquecida = Boolean(
+    asamblea &&
+      (asamblea.tienePrograma ||
+        asamblea.subtipo ||
+        asamblea.hora_inicio ||
+        asamblea.imagen?.base64 ||
+        asamblea.imagen?.dataUrl)
+  )
+
+  if (esAsamb && esAsambleaEnriquecida) {
+    const esMonocromo = tpl?.paletaId === 'monocromo'
+    const fillCard = esMonocromo ? 'F4F4F5' : 'F5F0FA'
+    const borderColor = esMonocromo ? 'A1A1AA' : 'D8B4FE'
+    const accentTextColor = esMonocromo ? '3F3F46' : '6B21A8'
+
+    const subtituloTipo = [
+      asamblea.esRegional ? 'ASAMBLEA REGIONAL' : 'ASAMBLEA DE CIRCUITO',
+      asamblea.subtipo_label ? asamblea.subtipo_label.toUpperCase() : '',
+      asamblea.anio_servicio ? `(${asamblea.anio_servicio})` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+
+    const tituloPrincipal = asamblea.tema
+      ? `“${asamblea.tema}”`
+      : semana.tb_titulo || asamblea.titulo_evento || 'ASAMBLEA DE CIRCUITO'
+
+    const fechaHoraPartes = []
+    if (asamblea.fecha_legible) {
+      const fCap = asamblea.fecha_legible.charAt(0).toUpperCase() + asamblea.fecha_legible.slice(1)
+      fechaHoraPartes.push(fCap)
+    }
+    if (asamblea.hora_inicio_12) {
+      fechaHoraPartes.push(`Inicio: ${asamblea.hora_inicio_12}`)
+    }
+    const fechaHoraLinea = fechaHoraPartes.join('  •  ')
+
+    const imgObj = asamblea.imagen || semana.imagen
+    let parrafoImagen = ''
+    if (tpl?.mostrarImagenAsamblea !== false && opcionesXml?.imageRId && imgObj) {
+      const { cx, cy } = calcularDimensionesEmu(imgObj.width || 1200, imgObj.height || 600, 'asamblea')
+      const docPrId = opcionesXml.docPrId || 200
+      const nombreEsc = xmlEscape(imgObj.filename || `asamblea_${docPrId}.jpg`)
+      parrafoImagen = `<w:p>
+      <w:pPr>
+        <w:spacing w:before="80" w:after="120" w:line="240" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr><w:noProof/></w:rPr>
+        <w:drawing>
+          <wp:inline distT="0" distB="0" distL="0" distR="0">
+            <wp:extent cx="${cx}" cy="${cy}"/>
+            <wp:effectExtent l="0" t="0" r="0" b="0"/>
+            <wp:docPr id="${docPrId}" name="${nombreEsc}"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                  <pic:nvPicPr>
+                    <pic:cNvPr id="${docPrId}" name="${nombreEsc}"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="${opcionesXml.imageRId}"/>
+                    <a:stretch><a:fillRect/></a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>
+                    <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>`
+    }
+
+    const parrafosIndicaciones = asamblea.indicaciones_busqueda
+      ? `<w:p>
+      <w:pPr>
+        <w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="${borderColor}"/></w:pBdr>
+        <w:spacing w:before="100" w:after="20" w:line="220" w:lineRule="auto"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:t>CÓMO ENCONTRAR EL PROGRAMA</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:spacing w:before="0" w:after="20" w:line="220" w:lineRule="auto"/></w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>
+        <w:t xml:space="preserve">JW Library: </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>
+        <w:t>${xmlEscape(asamblea.indicaciones_busqueda.jwLibrary)}</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:spacing w:before="0" w:after="20" w:line="220" w:lineRule="auto"/></w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>
+        <w:t xml:space="preserve">JW.org: </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>
+        <w:t>${xmlEscape(`${asamblea.indicaciones_busqueda.jwOrg} (${asamblea.indicaciones_busqueda.urlCorta})`)}</w:t>
+      </w:r>
+    </w:p>`
+      : ''
+
+    return `${generarFilaFechaPresidente(fechaTexto, capituloTexto, '', false)}
+${generarFilaEspaciador(80)}
+<w:tr>
+  <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
+  <w:trPr><w:cantSplit/><w:trHeight w:hRule="atLeast" w:val="5650"/></w:trPr>
+  <w:tc>
+    <w:tcPr>
+      <w:tcW w:w="9960" w:type="dxa"/>
+      <w:gridSpan w:val="6"/>
+      <w:tcBorders>
+        <w:top w:val="single" w:sz="6" w:space="0" w:color="${borderColor}"/>
+        <w:left w:val="single" w:sz="6" w:space="0" w:color="${borderColor}"/>
+        <w:bottom w:val="single" w:sz="6" w:space="0" w:color="${borderColor}"/>
+        <w:right w:val="single" w:sz="6" w:space="0" w:color="${borderColor}"/>
+      </w:tcBorders>
+      <w:shd w:val="clear" w:color="auto" w:fill="${fillCard}"/>
+      <w:tcMar>
+        <w:top w:w="160" w:type="dxa"/>
+        <w:left w:w="220" w:type="dxa"/>
+        <w:bottom w:w="160" w:type="dxa"/>
+        <w:right w:w="220" w:type="dxa"/>
+      </w:tcMar>
+      <w:vAlign w:val="center"/>
+    </w:tcPr>
+    ${parrafoImagen}
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="40" w:line="220" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:color w:val="${accentTextColor}"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>
+        <w:t>${xmlEscape(subtituloTipo)}</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="30" w:line="240" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr><w:rFonts w:ascii="Cambria" w:hAnsi="Cambria"/><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>
+        <w:t>${xmlEscape(tituloPrincipal)}</w:t>
+      </w:r>
+    </w:p>
+    ${
+      asamblea.texto_biblico
+        ? `<w:p>
+      <w:pPr>
+        <w:spacing w:after="60" w:line="220" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr><w:i/><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr>
+        <w:t>${xmlEscape(asamblea.texto_biblico)}</w:t>
+      </w:r>
+    </w:p>`
+        : ''
+    }
+    ${
+      fechaHoraLinea
+        ? `<w:p>
+      <w:pPr>
+        <w:spacing w:after="40" w:line="220" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>
+        <w:t>${xmlEscape(fechaHoraLinea)}</w:t>
+      </w:r>
+    </w:p>`
+        : ''
+    }
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="${asamblea.descripcion ? '40' : '20'}" w:line="220" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>
+        <w:t>Evento especial — Sin reunión ordinaria de entre semana</w:t>
+      </w:r>
+    </w:p>
+    ${
+      asamblea.descripcion
+        ? `<w:p>
+      <w:pPr>
+        <w:spacing w:after="40" w:line="220" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:t>${xmlEscape(asamblea.descripcion)}</w:t>
+      </w:r>
+    </w:p>`
+        : ''
+    }
+    ${parrafosIndicaciones}
+  </w:tc>
+</w:tr>`
+  }
+
   const tituloEvento = semana.tb_titulo || (esAsamb ? 'ASAMBLEA DE CIRCUITO' : 'REUNIÓN CANCELADA')
   const subtitulo = esAsamb
     ? 'Evento Especial — Sin reunión ordinaria de entre semana'
@@ -831,7 +1056,7 @@ export function generarFilasSemanaXml(
 
   // 1. Caso especial: Asamblea o Reunión Cancelada
   if (semana.esAsamblea || semana.esCancelada) {
-    return generarFilasAvisoOficial(semana, fechaTexto, capituloTexto)
+    return generarFilasAvisoOficial(semana, fechaTexto, capituloTexto, tpl, opcionesXml)
   }
 
   // 2. Horarios y filtrado de partes reales
@@ -1217,7 +1442,9 @@ function registrarTiposContenidoImagen(zip, extensionesUsadas) {
 
 function insertarImagenesEnZip(zip, semanas = [], tpl) {
   const imageRelsMap = new Map()
-  if (!tpl?.mostrarImagenesEpub || !Array.isArray(semanas) || semanas.length === 0) {
+  const permiteEpub = Boolean(tpl?.mostrarImagenesEpub)
+  const permiteAsamblea = tpl?.mostrarImagenAsamblea !== false
+  if ((!permiteEpub && !permiteAsamblea) || !Array.isArray(semanas) || semanas.length === 0) {
     return imageRelsMap
   }
 
@@ -1233,8 +1460,15 @@ function insertarImagenesEnZip(zip, semanas = [], tpl) {
   const nuevasRelaciones = []
 
   semanas.forEach((sem, idx) => {
-    if (!sem || sem.esAsamblea || sem.esCancelada) return
-    const img = sem.imagen
+    if (!sem || sem.esCancelada) return
+    let img
+    if (sem.esAsamblea) {
+      if (!permiteAsamblea) return
+      img = sem.asamblea?.imagen || sem.imagen || null
+    } else {
+      if (!permiteEpub) return
+      img = sem.imagen || null
+    }
     const base64Fuente = img?.base64 || img?.dataUrl
     if (!base64Fuente) return
 

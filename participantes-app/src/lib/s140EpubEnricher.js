@@ -1,5 +1,6 @@
 // src/lib/s140EpubEnricher.js — Hidratación bajo demanda de ilustraciones y detalles del EPUB para S-140
 import { parsearEPUB } from './epubParser.js'
+import { descargarImagenAsambleaComoDataUrl } from './programasAsamblea.js'
 
 const epubParsedCache = new Map()
 
@@ -211,4 +212,45 @@ export async function enriquecerSemanasConEpub({
       faltantes,
     },
   }
+}
+
+/**
+ * Hidrata las imágenes de las semanas de asamblea (descargándolas desde Supabase Storage
+ * como dataUrl/base64 sin CORS) para impresión PDF fiable e incrustación en Word (.docx).
+ */
+export async function enriquecerSemanasConAsambleas({
+  semanas = [],
+  supabaseClient = null,
+}) {
+  if (!Array.isArray(semanas) || semanas.length === 0) {
+    return { semanasEnriquecidas: [], conImagenAsamblea: 0 }
+  }
+
+  let conImagenAsamblea = 0
+  const semanasEnriquecidas = await Promise.all(
+    semanas.map(async sem => {
+      if (!sem || !sem.esAsamblea || !sem.asamblea) return sem
+      if (sem.asamblea.imagen?.dataUrl || sem.asamblea.imagen?.base64) {
+        conImagenAsamblea++
+        return sem
+      }
+      if (!sem.asamblea.imagen_storage_path && !sem.asamblea.imagen_url) {
+        return sem
+      }
+
+      const img = await descargarImagenAsambleaComoDataUrl(sem.asamblea, supabaseClient)
+      if (!img) return sem
+
+      conImagenAsamblea++
+      return {
+        ...sem,
+        asamblea: {
+          ...sem.asamblea,
+          imagen: img,
+        },
+      }
+    })
+  )
+
+  return { semanasEnriquecidas, conImagenAsamblea }
 }

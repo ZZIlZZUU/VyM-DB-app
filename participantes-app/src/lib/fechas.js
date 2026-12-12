@@ -337,6 +337,8 @@ export function getImpactoEventoSemana(
     evento: null,
     cancelaEntreSemana: false,
     esAsamblea: false,
+    esAsambleaCircuito: false,
+    esAsambleaRegional: false,
     esCancelada: false,
     esVisita: false,
     esVisitaSC: false,
@@ -349,6 +351,8 @@ export function getImpactoEventoSemana(
     motivo: '',
     nombreVisitante: null,
     oracionVisitante: true,
+    subtipoEvento: null,
+    datosPrograma: null,
   }
 
   if (!semana || !Array.isArray(eventos) || eventos.length === 0) {
@@ -429,6 +433,8 @@ export function getImpactoEventoSemana(
     evento: ev,
     cancelaEntreSemana,
     esAsamblea,
+    esAsambleaCircuito: esAC,
+    esAsambleaRegional: esAR,
     esCancelada: esCanc && cancelaEntreSemana,
     esVisita,
     esVisitaSC: esSC,
@@ -441,6 +447,8 @@ export function getImpactoEventoSemana(
     motivo: tituloEvento,
     nombreVisitante,
     oracionVisitante,
+    subtipoEvento: ev.subtipo_evento || ev.datos_programa?.subtipo || null,
+    datosPrograma: ev.datos_programa || null,
   }
 }
 

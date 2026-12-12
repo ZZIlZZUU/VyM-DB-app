@@ -1,4 +1,4 @@
-import { useState, useMemo, useContext } from 'react'
+import { useState, useMemo, useContext, useRef } from 'react'
 import { QueryClientContext } from '@tanstack/react-query'
 import {
   ChevronLeft,
@@ -19,7 +19,22 @@ import {
   CalendarDays,
   ChevronDown,
   ChevronUp,
+  RefreshCw,
+  ExternalLink,
+  Loader2,
+  Users,
+  AlertCircle,
 } from 'lucide-react'
+import { supabase } from '../lib/supabase'
+import {
+  SUBTIPOS_ASAMBLEA_CIRCUITO,
+  calcularAnioServicio,
+  cargarProgramaAsamblea,
+  normalizarSnapshotPrograma,
+  obtenerUrlPublicaImagenAsamblea,
+  getMetaSubtipoAsamblea,
+  formatearHoraAsamblea12,
+} from '../lib/programasAsamblea'
 import {
   useSemanasQuery,
   usePartesQuery,
@@ -268,6 +283,9 @@ export function CalendarioEventos({
   const [sheetOpen, setSheetOpen] = useState(false)
   const [editingEvento, setEditingEvento] = useState(null)
   const [timePickerOpen, setTimePickerOpen] = useState(false)
+  const [programaStatus, setProgramaStatus] = useState('idle') // 'idle' | 'loading' | 'loaded' | 'not_published' | 'error'
+  const [programaMsg, setProgramaMsg] = useState('')
+  const programaReqIdRef = useRef(0)
   const [eventoForm, setEventoForm] = useState({
     semana_id: '',
     tipo_evento: 'visita_sc',
@@ -279,6 +297,9 @@ export function CalendarioEventos({
     descripcion: '',
     nombre_visitante: '',
     oracion_visitante: true,
+    subtipo_evento: '',
+    programa_asamblea_id: null,
+    datos_programa: null,
   })
 
   const anio = currentDate.getFullYear()
@@ -497,6 +518,74 @@ export function CalendarioEventos({
     setVistaModo('calendario')
   }
 
+  async function buscarProgramaAC(subtipo, fechaIso, force = false) {
+    if (!subtipo) return
+    const reqId = ++programaReqIdRef.current
+    setProgramaStatus('loading')
+    setProgramaMsg('')
+
+    const res = await cargarProgramaAsamblea({
+      tipo: 'asamblea_circuito',
+      subtipo,
+      fecha: fechaIso,
+      force,
+      supabaseClient: supabase,
+    })
+
+    // Evitar condiciones de carrera si el usuario cambió modalidad o fecha mientras cargaba
+    if (reqId !== programaReqIdRef.current) return
+
+    if (res.programa) {
+      const snapshot = normalizarSnapshotPrograma(res.programa)
+      setProgramaStatus('loaded')
+      setProgramaMsg('')
+      setEventoForm(prev => {
+        if (prev.tipo_evento !== 'asamblea_circuito') return prev
+        const esTituloAuto =
+          !prev.titulo_evento ||
+          prev.titulo_evento === 'Asamblea de Circuito' ||
+          prev.titulo_evento.startsWith('Asamblea de Circuito:') ||
+          (prev.datos_programa?.tema &&
+            prev.titulo_evento === `Asamblea de Circuito: ${prev.datos_programa.tema}`)
+        const nuevoTitulo =
+          esTituloAuto && snapshot?.tema
+            ? `Asamblea de Circuito: ${snapshot.tema}`
+            : prev.titulo_evento
+
+        const esHoraAuto =
+          !prev.hora_efectiva ||
+          (prev.datos_programa?.hora_inicio &&
+            prev.hora_efectiva === prev.datos_programa.hora_inicio)
+        const nuevaHora =
+          esHoraAuto && snapshot?.hora_inicio
+            ? snapshot.hora_inicio
+            : prev.hora_efectiva || '09:40'
+
+        return {
+          ...prev,
+          titulo_evento: nuevoTitulo,
+          hora_efectiva: nuevaHora,
+          programa_asamblea_id: res.programa.id || null,
+          datos_programa: snapshot,
+        }
+      })
+    } else if (res.status === 'not_published') {
+      setProgramaStatus('not_published')
+      setProgramaMsg(
+        res.message || 'El programa oficial para este año de servicio aún no está publicado en JW.org.'
+      )
+      setEventoForm(prev => ({
+        ...prev,
+        programa_asamblea_id: null,
+        datos_programa: null,
+        hora_efectiva: prev.hora_efectiva || '09:40',
+      }))
+    } else {
+      setProgramaStatus('error')
+      setProgramaMsg(res.error || 'No se pudo consultar el programa oficial en JW.org.')
+    }
+  }
+
   function handleOpenCrear(initData = {}) {
     if (!canEdit) return
     const fechaClick = initData.fecha_efectiva || initData.fecha_original || hoyIso
@@ -522,6 +611,9 @@ export function CalendarioEventos({
       diaReunionFinSemana
     )
 
+    programaReqIdRef.current++
+    setProgramaStatus('idle')
+    setProgramaMsg('')
     setEditingEvento(null)
     setEventoForm({
       semana_id: semMatch?.id || '',
@@ -530,7 +622,7 @@ export function CalendarioEventos({
       fecha_original: fechaClick,
       fecha_efectiva:
         tipoDefault === 'reunion_desplazada' ? addDaysIso(fechaClick, 1) : fechaClick,
-      hora_efectiva: '',
+      hora_efectiva: tipoDefault === 'asamblea_circuito' ? '09:40' : '',
       afecta_reunion: afectaAuto,
       descripcion: '',
       nombre_visitante:
@@ -538,6 +630,9 @@ export function CalendarioEventos({
           ? activeConfig?.nombreSuperintendenteCircuito || ''
           : '',
       oracion_visitante: true,
+      subtipo_evento: '',
+      programa_asamblea_id: null,
+      datos_programa: null,
     })
     setSheetOpen(true)
   }
@@ -551,6 +646,10 @@ export function CalendarioEventos({
       diaReunionEntreSemana,
       diaReunionFinSemana
     )
+    const subtipoInit = evt.subtipo_evento || evt.datos_programa?.subtipo || ''
+    programaReqIdRef.current++
+    setProgramaStatus(evt.datos_programa ? 'loaded' : 'idle')
+    setProgramaMsg('')
     setEditingEvento(evt)
     setEventoForm({
       semana_id: evt.semana_id || findSemanaForIso(baseFecha)?.id || '',
@@ -558,13 +657,16 @@ export function CalendarioEventos({
       titulo_evento: evt.titulo_evento || '',
       fecha_original: evt.fecha_original || evt.fecha_efectiva || '',
       fecha_efectiva: evt.fecha_efectiva || evt.fecha_original || '',
-      hora_efectiva: evt.hora_efectiva || '',
+      hora_efectiva: evt.hora_efectiva || evt.datos_programa?.hora_inicio || '',
       afecta_reunion: evt.afecta_reunion || afectaAuto,
       descripcion: evt.descripcion
         ? evt.descripcion.replace(/\[VISITANTE:[^\]]+\]/, '').trim()
         : '',
       nombre_visitante: evt.nombre_visitante || '',
       oracion_visitante: evt.oracion_visitante !== false,
+      subtipo_evento: subtipoInit,
+      programa_asamblea_id: evt.programa_asamblea_id || null,
+      datos_programa: evt.datos_programa || null,
     })
     setSheetOpen(true)
   }
@@ -575,6 +677,15 @@ export function CalendarioEventos({
 
     if (!eventoForm.titulo_evento.trim()) {
       toastError('Indica un título para el evento.')
+      return
+    }
+    if (
+      eventoForm.tipo_evento === 'asamblea_circuito' &&
+      !eventoForm.subtipo_evento
+    ) {
+      toastError(
+        'Indica si la Asamblea de Circuito será con el Superintendente de Circuito o con Representante de la Sucursal.'
+      )
       return
     }
     if (
@@ -605,6 +716,7 @@ export function CalendarioEventos({
           findSemanaForIso(addDaysIso(fechaBase, 2))
         : null)
 
+    const esAC = eventoForm.tipo_evento === 'asamblea_circuito'
     const payload = {
       ...eventoForm,
       id: editingEvento?.id,
@@ -615,6 +727,9 @@ export function CalendarioEventos({
           : fechaBase,
       afecta_reunion: afectaCalculada,
       semana_id: semMatch?.id || eventoForm.semana_id || null,
+      subtipo_evento: esAC ? eventoForm.subtipo_evento || null : null,
+      programa_asamblea_id: esAC ? eventoForm.programa_asamblea_id || null : null,
+      datos_programa: esAC ? eventoForm.datos_programa || null : null,
     }
 
     const res = await guardarEvento(payload)
@@ -1682,6 +1797,22 @@ export function CalendarioEventos({
                                 {evt.titulo_evento}
                               </h4>
 
+                              {evt.tipo_evento === 'asamblea_circuito' &&
+                                (evt.subtipo_evento || evt.datos_programa?.subtipo) && (
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-purple-700 dark:text-purple-300">
+                                    <Badge variant="purple" size="xs">
+                                      {getMetaSubtipoAsamblea(
+                                        evt.subtipo_evento || evt.datos_programa?.subtipo
+                                      )?.shortLabel || 'Asamblea de Circuito'}
+                                    </Badge>
+                                    {evt.datos_programa?.anio_servicio && (
+                                      <span className="font-mono text-[10px] text-text3">
+                                        {evt.datos_programa.anio_servicio}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
                               {esVisita && evt.nombre_visitante && (
                                 <div className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
                                   <Briefcase className="w-3.5 h-3.5 shrink-0" />
@@ -1707,6 +1838,12 @@ export function CalendarioEventos({
                                   {fechaInicioEvt
                                     ? formatFechaLegible(fechaInicioEvt, true)
                                     : 'Fecha por confirmar'}
+                                  {evt.tipo_evento === 'asamblea_circuito' &&
+                                  (evt.hora_efectiva || evt.datos_programa?.hora_inicio)
+                                    ? ` · ${formatearHoraAsamblea12(
+                                        evt.hora_efectiva || evt.datos_programa?.hora_inicio
+                                      )}`
+                                    : ''}
                                 </p>
                               )}
 
@@ -1893,10 +2030,16 @@ export function CalendarioEventos({
                   onChange={e => {
                     const tipo = e.target.value
                     const opt = tiposEvento.find(t => t.id === tipo)
+                    programaReqIdRef.current++
+                    setProgramaStatus('idle')
+                    setProgramaMsg('')
                     setEventoForm(prev => {
                       const titulosDef = tiposEvento.map(t => t.label)
+                      const esTituloAutoAC = prev.titulo_evento?.startsWith('Asamblea de Circuito:')
                       const mantener =
-                        prev.titulo_evento && !titulosDef.includes(prev.titulo_evento)
+                        prev.titulo_evento &&
+                        !titulosDef.includes(prev.titulo_evento) &&
+                        !esTituloAutoAC
                       const fechaBase = prev.fecha_original || prev.fecha_efectiva
                       return {
                         ...prev,
@@ -1909,12 +2052,21 @@ export function CalendarioEventos({
                           prev.fecha_efectiva === prev.fecha_original
                             ? addDaysIso(fechaBase, 1)
                             : fechaBase,
+                        hora_efectiva:
+                          tipo === 'asamblea_circuito'
+                            ? prev.hora_efectiva || '09:40'
+                            : prev.hora_efectiva,
                         nombre_visitante:
                           tipo === 'visita_sc'
                             ? prev.nombre_visitante ||
                               activeConfig?.nombreSuperintendenteCircuito ||
                               ''
                             : prev.nombre_visitante,
+                        subtipo_evento: tipo === 'asamblea_circuito' ? prev.subtipo_evento : '',
+                        programa_asamblea_id:
+                          tipo === 'asamblea_circuito' ? prev.programa_asamblea_id : null,
+                        datos_programa:
+                          tipo === 'asamblea_circuito' ? prev.datos_programa : null,
                       }
                     })
                   }}
@@ -2008,16 +2160,50 @@ export function CalendarioEventos({
                       value={eventoForm.fecha_efectiva || eventoForm.fecha_original}
                       onChange={e => {
                         const val = e.target.value
+                        const prevAnioSrv = eventoForm.datos_programa?.anio_servicio
+                        const nuevoAnioSrv = val ? calcularAnioServicio(val).anioServicio : ''
                         setEventoForm(prev => ({
                           ...prev,
                           fecha_original: val,
                           fecha_efectiva: val,
                         }))
+                        if (
+                          eventoForm.tipo_evento === 'asamblea_circuito' &&
+                          eventoForm.subtipo_evento &&
+                          val &&
+                          nuevoAnioSrv !== prevAnioSrv
+                        ) {
+                          buscarProgramaAC(eventoForm.subtipo_evento, val, false)
+                        }
                       }}
                       className="bg-zinc-100/80 dark:bg-zinc-800/70 text-text1 text-xs px-2.5 py-1 rounded-md border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:outline-none"
                       required
                     />
                   </div>
+
+                  {eventoForm.tipo_evento === 'asamblea_circuito' && (
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-text2">Hora de inicio</span>
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => setTimePickerOpen(true)}
+                        aria-label="Seleccionar hora de inicio de la asamblea"
+                        className="inline-flex items-center justify-center gap-1.5 bg-surface-alt/80 hover:bg-surface-alt text-text1 text-xs px-2.5 py-1 rounded-md border border-border/80 hover:border-purple-500/50 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed min-w-[96px]"
+                      >
+                        <Clock className="w-3 h-3 text-purple-500 shrink-0" />
+                        <span
+                          className={
+                            eventoForm.hora_efectiva ? 'font-mono font-medium' : 'text-text3'
+                          }
+                        >
+                          {eventoForm.hora_efectiva
+                            ? formatearHoraAsamblea12(eventoForm.hora_efectiva)
+                            : '9:40 a. m.'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
 
                   {eventoForm.tipo_evento === 'asamblea_regional' && fechaBaseForm && (
                     <div className="flex items-center justify-between gap-2 text-[11px] text-text2 pt-0.5">
@@ -2036,6 +2222,187 @@ export function CalendarioEventos({
               <p className="text-[11px] text-text3 leading-snug">{textoImpactoReunion}</p>
             </div>
           </div>
+
+          {eventoForm.tipo_evento === 'asamblea_circuito' && (
+            <div className="py-3.5 border-b border-zinc-100 dark:border-zinc-800/70 flex items-start gap-3">
+              <Users className="w-4 h-4 text-purple-500 shrink-0 mt-1" />
+              <div className="flex-1 space-y-2.5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-text1">
+                    ¿Con quién será esta asamblea? *
+                  </span>
+                  {fechaBaseForm && (
+                    <span className="text-[10px] font-mono text-text3">
+                      Año {calcularAnioServicio(fechaBaseForm).anioServicio}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-1.5" role="radiogroup" aria-label="Modalidad de Asamblea de Circuito">
+                  {SUBTIPOS_ASAMBLEA_CIRCUITO.map(opt => {
+                    const selected = eventoForm.subtipo_evento === opt.id
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={!canEdit}
+                        onClick={() => {
+                          setEventoForm(prev => ({
+                            ...prev,
+                            subtipo_evento: opt.id,
+                          }))
+                          buscarProgramaAC(opt.id, fechaBaseForm, false)
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-xl border transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                          selected
+                            ? 'bg-purple-500/12 border-purple-500/50 text-text1 ring-1 ring-purple-500/25'
+                            : 'bg-surface-alt/50 border-border hover:border-purple-500/30 hover:bg-surface-alt text-text2'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-text1">{opt.label}</span>
+                          <span
+                            className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                              selected
+                                ? 'border-purple-500 bg-purple-500'
+                                : 'border-zinc-400 dark:border-zinc-600'
+                            }`}
+                          >
+                            {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                          </span>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* Estado de carga / vista previa del programa oficial de JW.org */}
+                {eventoForm.subtipo_evento && (
+                  <div className="rounded-xl border border-border bg-surface-alt/60 overflow-hidden">
+                    {programaStatus === 'loading' ? (
+                      <div className="p-3 flex items-center gap-2 text-[11px] text-text2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-500 shrink-0" />
+                        <span>
+                          Cargando programa oficial{' '}
+                          {fechaBaseForm ? calcularAnioServicio(fechaBaseForm).anioServicio : ''} desde JW.org...
+                        </span>
+                      </div>
+                    ) : eventoForm.datos_programa ? (
+                      <div className="space-y-2">
+                        {obtenerUrlPublicaImagenAsamblea(
+                          eventoForm.datos_programa.imagen_storage_path,
+                          supabase,
+                          eventoForm.datos_programa.imagen_url
+                        ) && (
+                          <div className="relative w-full aspect-[2/1] bg-zinc-900/20 overflow-hidden">
+                            <img
+                              src={obtenerUrlPublicaImagenAsamblea(
+                                eventoForm.datos_programa.imagen_storage_path,
+                                supabase,
+                                eventoForm.datos_programa.imagen_url
+                              )}
+                              alt={eventoForm.datos_programa.tema || 'Ilustración de la asamblea'}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        )}
+                        <div className="px-3 pb-2.5 pt-1 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-mono uppercase tracking-wider text-purple-600 dark:text-purple-400 font-semibold">
+                              Programa JW.org · {eventoForm.datos_programa.anio_servicio}
+                            </span>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  buscarProgramaAC(eventoForm.subtipo_evento, fechaBaseForm, true)
+                                }
+                                title="Volver a consultar programa en JW.org"
+                                className="inline-flex items-center gap-1 text-[10px] text-text3 hover:text-text1 transition-colors cursor-pointer"
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                                Actualizar
+                              </button>
+                            )}
+                          </div>
+                          {eventoForm.datos_programa.tema && (
+                            <p className="text-xs font-semibold text-text1 leading-snug">
+                              “{eventoForm.datos_programa.tema}”
+                            </p>
+                          )}
+                          {eventoForm.datos_programa.texto_biblico && (
+                            <p className="text-[11px] font-mono text-text2">
+                              {eventoForm.datos_programa.texto_biblico}
+                            </p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-3 pt-1 text-[10.5px]">
+                            {eventoForm.datos_programa.jw_org_url && (
+                              <a
+                                href={eventoForm.datos_programa.jw_org_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-accent hover:underline"
+                              >
+                                <span>Ver en JW.org</span>
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            )}
+                            {eventoForm.datos_programa.pdf_url && (
+                              <a
+                                href={eventoForm.datos_programa.pdf_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-text2 hover:text-text1 hover:underline"
+                              >
+                                <span>PDF</span>
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ) : programaStatus === 'not_published' || programaStatus === 'error' ? (
+                      <div className="p-2.5 flex items-start justify-between gap-2 text-[11px]">
+                        <div className="flex items-start gap-1.5 text-amber-700 dark:text-amber-300">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span className="leading-snug">{programaMsg}</span>
+                        </div>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              buscarProgramaAC(eventoForm.subtipo_evento, fechaBaseForm, true)
+                            }
+                            className="shrink-0 text-[10.5px] font-medium text-accent hover:underline cursor-pointer"
+                          >
+                            Reintentar
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      canEdit && (
+                        <div className="p-2.5 flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-text3">Programa oficial no cargado aún</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              buscarProgramaAC(eventoForm.subtipo_evento, fechaBaseForm, false)
+                            }
+                            className="inline-flex items-center gap-1 text-accent font-medium hover:underline cursor-pointer"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            Cargar desde JW.org
+                          </button>
+                        </div>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {(eventoForm.tipo_evento === 'visita_sc' ||
             eventoForm.tipo_evento === 'visita_sucursal') && (
@@ -2099,10 +2466,21 @@ export function CalendarioEventos({
         isOpen={timePickerOpen}
         onClose={() => setTimePickerOpen(false)}
         initialTime={
-          eventoForm.hora_efectiva || activeConfig?.horaReunionEntreSemana || '19:30'
+          eventoForm.hora_efectiva ||
+          (eventoForm.tipo_evento === 'asamblea_circuito'
+            ? '09:40'
+            : activeConfig?.horaReunionEntreSemana || '19:30')
         }
-        baseHourStr={activeConfig?.horaReunionEntreSemana || '19:30'}
-        title="Hora de la reunión desplazada"
+        baseHourStr={
+          eventoForm.tipo_evento === 'asamblea_circuito'
+            ? '09:40'
+            : activeConfig?.horaReunionEntreSemana || '19:30'
+        }
+        title={
+          eventoForm.tipo_evento === 'asamblea_circuito'
+            ? 'Hora de inicio de la asamblea'
+            : 'Hora de la reunión desplazada'
+        }
         subtitle={eventoForm.titulo_evento || 'Ajuste de horario'}
         onConfirm={hora24 => {
           setEventoForm(prev => ({ ...prev, hora_efectiva: hora24 }))

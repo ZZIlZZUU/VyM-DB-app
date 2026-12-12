@@ -15,7 +15,7 @@
 
 .s140-header-line {
   position: relative;
-  padding-bottom: 6px;
+  padding-bottom: 5px;
 }
 
 .s140-header-line::before {
@@ -44,11 +44,24 @@
   object-fit: cover;
 }
 
+.s140-imagen-asamblea img {
+  display: block;
+  object-fit: contain;
+}
+
+.s140-asamblea-card-half {
+  min-height: 105mm;
+}
+
+.s140-asamblea-card-full {
+  min-height: 155mm;
+}
+
 .s140-detalle-parte {
   word-break: break-word;
 }
 
-/* ── ESTILOS EN PANTALLA (Screen Preview) ── */
+/* ── ESTILOS EN PANTALLA (Screen Preview — WYSIWYG exacto Carta 215.9mm × 279.4mm) ── */
 @media screen {
   .s140-contenedor-pantalla {
     padding: 24px 16px;
@@ -60,7 +73,7 @@
     color: #18181b !important;
     width: 215.9mm;
     min-height: 279.4mm;
-    padding: 17.5mm 18mm 12mm 18mm;
+    padding: 12mm 14mm 10mm 14mm;
     margin: 0 auto 32px auto;
     box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
     border: 1px solid #e4e4e7;
@@ -78,11 +91,16 @@
   }
 }
 
-/* ── ESTILOS DE IMPRESIÓN (PDF / Printer) ── */
+/* ── ESTILOS DE IMPRESIÓN (PDF nativo / Impresora) ── */
 @media print {
+  /*
+   * margin: 0 cede el control total del lienzo Carta (215.9mm × 279.4mm)
+   * a .s140-pagina, evitando que el navegador sume márgenes propios o genere
+   * hojas en blanco con solo el pie de página.
+   */
   @page {
     size: letter portrait;
-    margin: 17.5mm 18mm 12mm 18mm;
+    margin: 0;
   }
 
   :root,
@@ -94,51 +112,49 @@
     background: #ffffff !important;
     background-color: #ffffff !important;
     color: #000000 !important;
+    width: 215.9mm !important;
+    height: auto !important;
+    min-height: 0 !important;
     margin: 0 !important;
     padding: 0 !important;
     overflow: visible !important;
-    height: auto !important;
-    min-height: auto !important;
     font-family: 'Calibri', 'Segoe UI', Candara, -apple-system, BlinkMacSystemFont, sans-serif !important;
   }
 
-  body * {
-    visibility: hidden;
-  }
-
-  #s140-print-root,
-  #s140-print-root * {
-    visibility: visible;
-  }
-
   #s140-print-root {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    margin: 0;
-    padding: 0;
+    position: static !important;
+    width: 215.9mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: #ffffff !important;
   }
 
   .s140-pagina {
-    page-break-after: always;
-    break-after: page;
+    width: 215.9mm !important;
+    height: 279mm !important;
+    max-height: 279mm !important;
+    min-height: 0 !important;
+    padding: 12mm 14mm 10mm 14mm !important;
+    margin: 0 !important;
     box-shadow: none !important;
     border: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    width: 100% !important;
-    max-width: none !important;
-    min-height: auto !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
     background-color: #ffffff !important;
-    box-sizing: border-box;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
     font-family: 'Calibri', 'Segoe UI', Candara, -apple-system, BlinkMacSystemFont, sans-serif !important;
   }
 
+  .s140-pagina.s140-pagina-ultima,
   .s140-pagina:last-of-type {
-    page-break-after: avoid !important;
-    break-after: avoid !important;
+    page-break-after: auto !important;
+    break-after: auto !important;
   }
 
   .s140-separador-pagina {
@@ -150,7 +166,7 @@
     break-inside: avoid !important;
   }
 
-  /* Asegurar que se impriman los fondos de color de las cabeceras */
+  /* Asegurar que se impriman los fondos de color de las cabeceras y badges */
   * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;

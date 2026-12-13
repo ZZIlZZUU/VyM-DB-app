@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { renderToString } from 'react-dom/server'
 import S140Vista from './S140Vista'
+import { resolverEscalaS140 } from '../lib/s140PlantillaConfig'
 
 const pngDataUrl =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
@@ -235,5 +236,43 @@ describe('S140Vista — Opciones de plantilla', () => {
     expect(html).toContain('Conmemoración de la muerte de Cristo')
     expect(html).toContain('Salón del Reino El Recreo')
     expect(html).toContain('Hora: 7:30 p. m.')
+  })
+
+  it('en 1 semana/página agranda la fuente y distribuye el espaciado; en 2 semanas/página amplía la separación entre semanas', () => {
+    const escala1 = resolverEscalaS140({ porPagina: 1, densidad: 'baja', tieneImagen: false })
+    const escala2 = resolverEscalaS140({ porPagina: 2, densidad: 'baja', tieneImagen: false })
+
+    expect(escala1.modo).toBe('1-baja')
+    expect(escala1.tituloText).toContain('text-[15px]')
+    expect(escala1.fechaText).toContain('text-[16px]')
+    expect(escala1.rowPad).toContain('py-[7.5px]')
+    expect(escala1.sepHeight).toContain('h-[22px]')
+
+    expect(escala2.modo).toBe('2-estandar')
+    expect(escala2.fechaRowPad).toContain('pb-[6px]')
+
+    const htmlUna = renderToString(
+      <S140Vista
+        semanas={[semanasBase[0]]}
+        nombreCongregacion="Congregación Prueba"
+        plantilla={{ semanasPorPagina: 1, densidad: 'baja' }}
+      />
+    )
+    expect(htmlUna).toContain('data-por-pagina="1"')
+    expect(htmlUna).toContain('data-s140-escala="1-baja"')
+    expect(htmlUna).toContain('text-[15px]')
+    expect(htmlUna).toContain('text-[16px]')
+
+    const htmlDos = renderToString(
+      <S140Vista
+        semanas={semanasBase}
+        nombreCongregacion="Congregación Prueba"
+        plantilla={{ semanasPorPagina: 2, densidad: 'baja' }}
+      />
+    )
+    expect(htmlDos).toContain('data-por-pagina="2"')
+    expect(htmlDos).toContain('data-s140-escala="2-estandar"')
+    expect(htmlDos).toContain('gap-8')
+    expect(htmlDos).toContain('pt-4')
   })
 })

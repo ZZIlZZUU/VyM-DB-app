@@ -204,6 +204,154 @@ export function resolverSemanasPorPagina(plantilla) {
 }
 
 /**
+ * Resuelve la escala tipográfica y el espaciado vertical del S-140 en HTML/PDF
+ * según semanas por página, densidad y presencia de imágenes EPUB.
+ */
+export function resolverEscalaS140({ porPagina = 2, densidad = 'baja', tieneImagen = false } = {}) {
+  if (porPagina === 1) {
+    if (densidad === 'densa') {
+      return {
+        modo: '1-densa',
+        bloqueText: 'text-[13px] leading-[1.28]',
+        rowPad: 'py-[2.5px]',
+        fechaRowPad: 'pt-[2px] pb-[5px]',
+        fechaText: 'text-[14px]',
+        capGap: 'ml-5',
+        horaText: 'text-[11.5px]',
+        tituloText: 'text-[13px] leading-[1.28]',
+        duracionText: 'text-[11.5px]',
+        rolText: 'text-[10.5px]',
+        nombreText: 'text-[13px]',
+        nombreParejaText: 'text-[12px]',
+        bulletText: 'text-[9px]',
+        bannerPad: 'px-2.5 py-[3.5px]',
+        bannerText: 'text-[11.5px]',
+        bannerIcon: 'w-3.5 h-3.5',
+        auditorioText: 'text-[10.5px]',
+        sepHeight: 'h-[7px]',
+        detalleText: 'text-[10.5px]',
+      }
+    }
+
+    if (densidad === 'media') {
+      return {
+        modo: '1-media',
+        bloqueText: 'text-[14px] leading-[1.34]',
+        rowPad: tieneImagen ? 'py-[3.5px]' : 'py-[5px]',
+        fechaRowPad: tieneImagen ? 'pt-[2px] pb-[6px]' : 'pt-[3px] pb-[8px]',
+        fechaText: 'text-[15px]',
+        capGap: 'ml-6',
+        horaText: 'text-[12px]',
+        tituloText: 'text-[14px] leading-[1.34]',
+        duracionText: 'text-[12px]',
+        rolText: 'text-[11px]',
+        nombreText: 'text-[14px]',
+        nombreParejaText: 'text-[13px]',
+        bulletText: 'text-[9.5px]',
+        bannerPad: 'px-2.5 py-[4.5px]',
+        bannerText: 'text-[12px]',
+        bannerIcon: 'w-4 h-4',
+        auditorioText: 'text-[11px]',
+        sepHeight: tieneImagen ? 'h-[10px]' : 'h-[14px]',
+        detalleText: 'text-[11.5px]',
+      }
+    }
+
+    if (tieneImagen) {
+      return {
+        modo: '1-baja-img',
+        bloqueText: 'text-[14.5px] leading-[1.36]',
+        rowPad: 'py-[5.5px]',
+        fechaRowPad: 'pt-[3px] pb-[8px]',
+        fechaText: 'text-[15.5px]',
+        capGap: 'ml-6',
+        horaText: 'text-[12.5px]',
+        tituloText: 'text-[14.5px] leading-[1.36]',
+        duracionText: 'text-[12.5px]',
+        rolText: 'text-[11.5px]',
+        nombreText: 'text-[14.5px]',
+        nombreParejaText: 'text-[13.5px]',
+        bulletText: 'text-[10px]',
+        bannerPad: 'px-3 py-[5px]',
+        bannerText: 'text-[12.5px]',
+        bannerIcon: 'w-4 h-4',
+        auditorioText: 'text-[11px]',
+        sepHeight: 'h-[15px]',
+        detalleText: 'text-[12px]',
+      }
+    }
+
+    return {
+      modo: '1-baja',
+      bloqueText: 'text-[15px] leading-[1.4]',
+      rowPad: 'py-[7.5px]',
+      fechaRowPad: 'pt-[4px] pb-[10px]',
+      fechaText: 'text-[16px]',
+      capGap: 'ml-6',
+      horaText: 'text-[13px]',
+      tituloText: 'text-[15px] leading-[1.4]',
+      duracionText: 'text-[13px]',
+      rolText: 'text-[12px]',
+      nombreText: 'text-[15px]',
+      nombreParejaText: 'text-[14px]',
+      bulletText: 'text-[10.5px]',
+      bannerPad: 'px-3 py-[6px]',
+      bannerText: 'text-[13px]',
+      bannerIcon: 'w-4 h-4',
+      auditorioText: 'text-[11.5px]',
+      sepHeight: 'h-[22px]',
+      detalleText: 'text-[12.5px]',
+    }
+  }
+
+  if (densidad !== 'baja' || tieneImagen) {
+    return {
+      modo: '2-compacto',
+      bloqueText: 'text-[12.5px] leading-[1.22]',
+      rowPad: 'py-[1.5px]',
+      fechaRowPad: 'pt-[2px] pb-[3.5px]',
+      fechaText: 'text-[12.5px]',
+      capGap: 'ml-5',
+      horaText: 'text-[11px]',
+      tituloText: 'text-[12.5px] leading-[1.22]',
+      duracionText: 'text-[11px]',
+      rolText: 'text-[10px]',
+      nombreText: 'text-[12.5px]',
+      nombreParejaText: 'text-[11.5px]',
+      bulletText: 'text-[8.5px]',
+      bannerPad: 'px-2 py-[2px]',
+      bannerText: 'text-[11px]',
+      bannerIcon: 'w-3.5 h-3.5',
+      auditorioText: 'text-[10px]',
+      sepHeight: 'h-[4px]',
+      detalleText: 'text-[10.5px]',
+    }
+  }
+
+  return {
+    modo: '2-estandar',
+    bloqueText: 'text-[12.5px] leading-[1.28]',
+    rowPad: 'py-[2.5px]',
+    fechaRowPad: 'pt-[3px] pb-[6px]',
+    fechaText: 'text-[13px]',
+    capGap: 'ml-6',
+    horaText: 'text-[11px]',
+    tituloText: 'text-[12.5px] leading-[1.28]',
+    duracionText: 'text-[11px]',
+    rolText: 'text-[10px]',
+    nombreText: 'text-[12.5px]',
+    nombreParejaText: 'text-[11.5px]',
+    bulletText: 'text-[8.5px]',
+    bannerPad: 'px-2 py-[3px]',
+    bannerText: 'text-[11px]',
+    bannerIcon: 'w-3.5 h-3.5',
+    auditorioText: 'text-[10px]',
+    sepHeight: 'h-[7px]',
+    detalleText: 'text-[10.5px]',
+  }
+}
+
+/**
  * Compara dos configuraciones de plantilla normalizadas para detectar cambios sin guardar.
  */
 export function sonPlantillasIguales(a, b) {

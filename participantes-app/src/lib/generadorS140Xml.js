@@ -209,6 +209,108 @@ function generarFilaEspaciador(valDxa = 144) {
 }
 
 /**
+ * Resuelve tamaños de fuente (half-points OpenXML) y alturas de fila (dxa)
+ * según semanas por página, densidad y presencia de imágenes EPUB.
+ */
+export function resolverEscalaXml({ porPagina = 2, densidad = 'baja', tieneImagen = false } = {}) {
+  if (porPagina === 1) {
+    if (densidad === 'densa') {
+      return {
+        szFecha: '25',
+        szBody: '22',
+        szNombre: '23',
+        szPareja: '21',
+        szHora: '18',
+        szDuracion: '18',
+        szRol: '16',
+        szBanner: '20',
+        szBullet: '16',
+        trHeight: 295,
+        trHeightFecha: 310,
+        trHeightBanner: 295,
+        sepSection: 150,
+        sepAfterHeader: 144,
+        sepBetweenWeeks: 420,
+      }
+    }
+    if (densidad === 'media' || tieneImagen) {
+      return {
+        szFecha: '26',
+        szBody: '23',
+        szNombre: '24',
+        szPareja: '22',
+        szHora: '19',
+        szDuracion: '19',
+        szRol: '17',
+        szBanner: '21',
+        szBullet: '17',
+        trHeight: 350,
+        trHeightFecha: 370,
+        trHeightBanner: 320,
+        sepSection: 200,
+        sepAfterHeader: 180,
+        sepBetweenWeeks: 420,
+      }
+    }
+    return {
+      szFecha: '28',
+      szBody: '25',
+      szNombre: '26',
+      szPareja: '24',
+      szHora: '21',
+      szDuracion: '21',
+      szRol: '19',
+      szBanner: '23',
+      szBullet: '19',
+      trHeight: 470,
+      trHeightFecha: 500,
+      trHeightBanner: 400,
+      sepSection: 320,
+      sepAfterHeader: 240,
+      sepBetweenWeeks: 420,
+    }
+  }
+
+  if (densidad !== 'baja' || tieneImagen) {
+    return {
+      szFecha: '24',
+      szBody: '22',
+      szNombre: '23',
+      szPareja: '21',
+      szHora: '18',
+      szDuracion: '18',
+      szRol: '16',
+      szBanner: '20',
+      szBullet: '16',
+      trHeight: 288,
+      trHeightFecha: 288,
+      trHeightBanner: 288,
+      sepSection: 144,
+      sepAfterHeader: 144,
+      sepBetweenWeeks: 440,
+    }
+  }
+
+  return {
+    szFecha: '24',
+    szBody: '22',
+    szNombre: '23',
+    szPareja: '21',
+    szHora: '18',
+    szDuracion: '18',
+    szRol: '16',
+    szBanner: '20',
+    szBullet: '16',
+    trHeight: 315,
+    trHeightFecha: 340,
+    trHeightBanner: 300,
+    sepSection: 170,
+    sepAfterHeader: 160,
+    sepBetweenWeeks: 760,
+  }
+}
+
+/**
  * Fila de encabezado de semana: Fecha de la reunión + Capítulos bíblicos a la izquierda y Presidente a la derecha.
  */
 function generarFilaFechaPresidente(
@@ -216,7 +318,8 @@ function generarFilaFechaPresidente(
   capituloTexto,
   presidente,
   esDesplazada = false,
-  abreviarNombres = true
+  abreviarNombres = true,
+  escala = resolverEscalaXml()
 ) {
   const presAbreviado = formatearNombreXml(presidente, abreviarNombres)
   const fechaEsc = xmlEscape(fechaTexto)
@@ -233,16 +336,16 @@ function generarFilaFechaPresidente(
 
   return `<w:tr>
   <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
-  <w:trPr><w:cantSplit/><w:trHeight w:val="288"/></w:trPr>
+  <w:trPr><w:cantSplit/><w:trHeight w:val="${escala.trHeightFecha}"/></w:trPr>
   <w:tc>
     <w:tcPr><w:tcW w:w="4935" w:type="dxa"/><w:gridSpan w:val="4"/><w:vAlign w:val="bottom"/></w:tcPr>
     <w:p>
       <w:pPr>
-        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>
+        <w:spacing w:after="40" w:line="240" w:lineRule="auto"/>
+        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:b/><w:sz w:val="${escala.szFecha}"/><w:szCs w:val="${escala.szFecha}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>
+        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:b/><w:sz w:val="${escala.szFecha}"/><w:szCs w:val="${escala.szFecha}"/></w:rPr>
         <w:t xml:space="preserve">${textoColIzq}</w:t>
       </w:r>
     </w:p>
@@ -251,12 +354,12 @@ function generarFilaFechaPresidente(
     <w:tcPr><w:tcW w:w="1684" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>
     <w:p>
       <w:pPr>
-        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+        <w:spacing w:after="40" w:line="240" w:lineRule="auto"/>
         <w:jc w:val="right"/>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szRol}"/><w:szCs w:val="${escala.szRol}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szRol}"/><w:szCs w:val="${escala.szRol}"/></w:rPr>
         <w:t>Presidente:</w:t>
       </w:r>
     </w:p>
@@ -265,11 +368,11 @@ function generarFilaFechaPresidente(
     <w:tcPr><w:tcW w:w="3341" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>
     <w:p>
       <w:pPr>
-        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="23"/><w:szCs w:val="23"/></w:rPr>
+        <w:spacing w:after="40" w:line="240" w:lineRule="auto"/>
+        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="${escala.szNombre}"/><w:szCs w:val="${escala.szNombre}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="23"/><w:szCs w:val="23"/></w:rPr>
+        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="${escala.szNombre}"/><w:szCs w:val="${escala.szNombre}"/></w:rPr>
         <w:t>${presEsc}</w:t>
       </w:r>
     </w:p>
@@ -285,7 +388,7 @@ function generarFilaCancionOracion(
   numCancion,
   oracionista,
   colorHex,
-  { mostrarHorarios = true, abreviarNombres = true } = {}
+  { mostrarHorarios = true, abreviarNombres = true, escala = resolverEscalaXml() } = {}
 ) {
   const oracionAbreviada = formatearNombreXml(oracionista, abreviarNombres)
   const horaEsc = xmlEscape(mostrarHorarios ? hora : '')
@@ -294,16 +397,16 @@ function generarFilaCancionOracion(
 
   return `<w:tr>
   <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
-  <w:trPr><w:cantSplit/><w:trHeight w:val="288"/></w:trPr>
+  <w:trPr><w:cantSplit/><w:trHeight w:val="${escala.trHeight}"/></w:trPr>
   <w:tc>
     <w:tcPr><w:tcW w:w="632" w:type="dxa"/><w:gridSpan w:val="2"/><w:vAlign w:val="center"/></w:tcPr>
     <w:p>
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szHora}"/><w:szCs w:val="${escala.szHora}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szHora}"/><w:szCs w:val="${escala.szHora}"/></w:rPr>
         <w:t>${horaEsc}</w:t>
       </w:r>
     </w:p>
@@ -313,11 +416,11 @@ function generarFilaCancionOracion(
     <w:p>
       <w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>
       <w:r>
-        <w:rPr><w:color w:val="${colorHex}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:color w:val="${colorHex}"/><w:sz w:val="${escala.szBullet}"/><w:szCs w:val="${escala.szBullet}"/></w:rPr>
         <w:t xml:space="preserve">● </w:t>
       </w:r>
       <w:r>
-        <w:rPr><w:b/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>
+        <w:rPr><w:b/><w:sz w:val="${escala.szBody}"/><w:szCs w:val="${escala.szBody}"/></w:rPr>
         <w:t>Canción ${cancionEsc}</w:t>
       </w:r>
     </w:p>
@@ -328,10 +431,10 @@ function generarFilaCancionOracion(
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
         <w:jc w:val="right"/>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szRol}"/><w:szCs w:val="${escala.szRol}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szRol}"/><w:szCs w:val="${escala.szRol}"/></w:rPr>
         <w:t>Oración:</w:t>
       </w:r>
     </w:p>
@@ -341,10 +444,10 @@ function generarFilaCancionOracion(
     <w:p>
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="23"/><w:szCs w:val="23"/></w:rPr>
+        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="${escala.szNombre}"/><w:szCs w:val="${escala.szNombre}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="23"/><w:szCs w:val="23"/></w:rPr>
+        <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="${escala.szNombre}"/><w:szCs w:val="${escala.szNombre}"/></w:rPr>
         <w:t>${oracionEsc}</w:t>
       </w:r>
     </w:p>
@@ -355,22 +458,27 @@ function generarFilaCancionOracion(
 /**
  * Fila de Palabras de introducción o conclusión de 1 o 3 minutos.
  */
-function generarFilaPalabrasPunto(hora, texto, colorHex, { mostrarHorarios = true } = {}) {
+function generarFilaPalabrasPunto(
+  hora,
+  texto,
+  colorHex,
+  { mostrarHorarios = true, escala = resolverEscalaXml() } = {}
+) {
   const horaEsc = xmlEscape(mostrarHorarios ? hora : '')
   const textoEsc = xmlEscape(texto)
 
   return `<w:tr>
   <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
-  <w:trPr><w:cantSplit/><w:trHeight w:val="288"/></w:trPr>
+  <w:trPr><w:cantSplit/><w:trHeight w:val="${escala.trHeight}"/></w:trPr>
   <w:tc>
     <w:tcPr><w:tcW w:w="632" w:type="dxa"/><w:gridSpan w:val="2"/><w:vAlign w:val="center"/></w:tcPr>
     <w:p>
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szHora}"/><w:szCs w:val="${escala.szHora}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szHora}"/><w:szCs w:val="${escala.szHora}"/></w:rPr>
         <w:t>${horaEsc}</w:t>
       </w:r>
     </w:p>
@@ -380,11 +488,11 @@ function generarFilaPalabrasPunto(hora, texto, colorHex, { mostrarHorarios = tru
     <w:p>
       <w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>
       <w:r>
-        <w:rPr><w:color w:val="${colorHex}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:color w:val="${colorHex}"/><w:sz w:val="${escala.szBullet}"/><w:szCs w:val="${escala.szBullet}"/></w:rPr>
         <w:t xml:space="preserve">● </w:t>
       </w:r>
       <w:r>
-        <w:rPr><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>
+        <w:rPr><w:sz w:val="${escala.szBody}"/><w:szCs w:val="${escala.szBody}"/></w:rPr>
         <w:t>${textoEsc}</w:t>
       </w:r>
     </w:p>
@@ -399,13 +507,13 @@ function generarFilaPalabrasPunto(hora, texto, colorHex, { mostrarHorarios = tru
 /**
  * Fila de encabezado de sección institucional (TESOROS, MAESTROS, VIDA CRISTIANA).
  */
-function generarFilaBannerSeccion(titulo, colorHex, auditorio = true) {
+function generarFilaBannerSeccion(titulo, colorHex, auditorio = true, escala = resolverEscalaXml()) {
   const titEsc = xmlEscape(titulo)
 
   if (auditorio) {
     return `<w:tr>
   <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
-  <w:trPr><w:cantSplit/><w:trHeight w:val="288"/></w:trPr>
+  <w:trPr><w:cantSplit/><w:trHeight w:val="${escala.trHeightBanner}"/></w:trPr>
   <w:tc>
     <w:tcPr>
       <w:tcW w:w="4935" w:type="dxa"/>
@@ -416,10 +524,10 @@ function generarFilaBannerSeccion(titulo, colorHex, auditorio = true) {
     <w:p>
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-        <w:rPr><w:b/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>
+        <w:rPr><w:b/><w:sz w:val="${escala.szBanner}"/><w:szCs w:val="${escala.szBanner}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:b/><w:color w:val="FFFFFF" w:themeColor="background1"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="FFFFFF" w:themeColor="background1"/><w:sz w:val="${escala.szBanner}"/><w:szCs w:val="${escala.szBanner}"/></w:rPr>
         <w:t>${titEsc}</w:t>
       </w:r>
     </w:p>
@@ -433,10 +541,10 @@ function generarFilaBannerSeccion(titulo, colorHex, auditorio = true) {
     <w:p>
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szRol}"/><w:szCs w:val="${escala.szRol}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szRol}"/><w:szCs w:val="${escala.szRol}"/></w:rPr>
         <w:t>Auditorio principal</w:t>
       </w:r>
     </w:p>
@@ -446,7 +554,7 @@ function generarFilaBannerSeccion(titulo, colorHex, auditorio = true) {
 
   return `<w:tr>
   <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
-  <w:trPr><w:cantSplit/><w:trHeight w:val="288"/></w:trPr>
+  <w:trPr><w:cantSplit/><w:trHeight w:val="${escala.trHeightBanner}"/></w:trPr>
   <w:tc>
     <w:tcPr>
       <w:tcW w:w="4935" w:type="dxa"/>
@@ -457,10 +565,10 @@ function generarFilaBannerSeccion(titulo, colorHex, auditorio = true) {
     <w:p>
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-        <w:rPr><w:b/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>
+        <w:rPr><w:b/><w:sz w:val="${escala.szBanner}"/><w:szCs w:val="${escala.szBanner}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:b/><w:color w:val="FFFFFF" w:themeColor="background1"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="FFFFFF" w:themeColor="background1"/><w:sz w:val="${escala.szBanner}"/><w:szCs w:val="${escala.szBanner}"/></w:rPr>
         <w:t>${titEsc}</w:t>
       </w:r>
     </w:p>
@@ -521,6 +629,7 @@ function generarFilaParteDinamica({
   densidad = 'baja',
   referencia = '',
   descripcion = '',
+  escala = resolverEscalaXml(),
 }) {
   const horaEsc = xmlEscape(mostrarHorarios ? hora : '')
   const numEsc = xmlEscape(numero)
@@ -529,13 +638,13 @@ function generarFilaParteDinamica({
   const rolEsc = xmlEscape(rolLabel)
   const partEsc = xmlEscape(participanteTexto)
 
-  // Para parejas de participantes (Estudiante/Ayudante o Conductor/Lector) usamos 10.5 pt (w:val="21")
+  // Para parejas de participantes (Estudiante/Ayudante o Conductor/Lector) usamos tamaño ligeramente menor
   // para garantizar que los nombres no se dividan en dos renglones.
-  const szVal = esPareja ? '21' : '23'
+  const szVal = esPareja ? escala.szPareja : escala.szNombre
   const durRunXml =
     mostrarDuraciones && duracionTexto
       ? `<w:r>
-        <w:rPr><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:rPr><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szDuracion}"/><w:szCs w:val="${escala.szDuracion}"/></w:rPr>
         <w:t>(${durEsc})</w:t>
       </w:r>`
       : ''
@@ -544,16 +653,16 @@ function generarFilaParteDinamica({
 
   return `<w:tr>
   <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
-  <w:trPr><w:cantSplit/><w:trHeight w:val="288"/></w:trPr>
+  <w:trPr><w:cantSplit/><w:trHeight w:val="${escala.trHeight}"/></w:trPr>
   <w:tc>
     <w:tcPr><w:tcW w:w="632" w:type="dxa"/><w:gridSpan w:val="2"/><w:vAlign w:val="${vAlign}"/></w:tcPr>
     <w:p>
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szHora}"/><w:szCs w:val="${escala.szHora}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szHora}"/><w:szCs w:val="${escala.szHora}"/></w:rPr>
         <w:t>${horaEsc}</w:t>
       </w:r>
     </w:p>
@@ -563,7 +672,7 @@ function generarFilaParteDinamica({
     <w:p>
       <w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>
       <w:r>
-        <w:rPr><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>
+        <w:rPr><w:sz w:val="${escala.szBody}"/><w:szCs w:val="${escala.szBody}"/></w:rPr>
         <w:t xml:space="preserve">${numEsc}. ${titEsc}${durRunXml ? ' ' : ''}</w:t>
       </w:r>
       ${durRunXml}
@@ -576,10 +685,10 @@ function generarFilaParteDinamica({
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
         <w:jc w:val="right"/>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szRol}"/><w:szCs w:val="${escala.szRol}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szRol}"/><w:szCs w:val="${escala.szRol}"/></w:rPr>
         <w:t>${rolEsc}:</w:t>
       </w:r>
     </w:p>
@@ -603,22 +712,27 @@ function generarFilaParteDinamica({
 /**
  * Fila de Canción intermedia de Vida Cristiana (solo hora y número de canción).
  */
-function generarFilaCancionVC(hora, numCancion, colorVcHex = COLOR_VC, { mostrarHorarios = true } = {}) {
+function generarFilaCancionVC(
+  hora,
+  numCancion,
+  colorVcHex = COLOR_VC,
+  { mostrarHorarios = true, escala = resolverEscalaXml() } = {}
+) {
   const horaEsc = xmlEscape(mostrarHorarios ? hora : '')
   const cancionEsc = xmlEscape(numCancion || '')
 
   return `<w:tr>
   <w:tblPrEx><w:tblBorders><w:bottom w:val="nil"/></w:tblBorders></w:tblPrEx>
-  <w:trPr><w:cantSplit/><w:trHeight w:val="288"/></w:trPr>
+  <w:trPr><w:cantSplit/><w:trHeight w:val="${escala.trHeight}"/></w:trPr>
   <w:tc>
     <w:tcPr><w:tcW w:w="632" w:type="dxa"/><w:gridSpan w:val="2"/><w:vAlign w:val="center"/></w:tcPr>
     <w:p>
       <w:pPr>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szHora}"/><w:szCs w:val="${escala.szHora}"/></w:rPr>
       </w:pPr>
       <w:r>
-        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>
+        <w:rPr><w:b/><w:color w:val="${COLOR_TEXTO_GRIS}"/><w:sz w:val="${escala.szHora}"/><w:szCs w:val="${escala.szHora}"/></w:rPr>
         <w:t>${horaEsc}</w:t>
       </w:r>
     </w:p>
@@ -628,11 +742,11 @@ function generarFilaCancionVC(hora, numCancion, colorVcHex = COLOR_VC, { mostrar
     <w:p>
       <w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>
       <w:r>
-        <w:rPr><w:color w:val="${colorVcHex}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>
+        <w:rPr><w:color w:val="${colorVcHex}"/><w:sz w:val="${escala.szBullet}"/><w:szCs w:val="${escala.szBullet}"/></w:rPr>
         <w:t xml:space="preserve">● </w:t>
       </w:r>
       <w:r>
-        <w:rPr><w:b/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>
+        <w:rPr><w:b/><w:sz w:val="${escala.szBody}"/><w:szCs w:val="${escala.szBody}"/></w:rPr>
         <w:t>Canción ${cancionEsc}</w:t>
       </w:r>
     </w:p>
@@ -1174,6 +1288,9 @@ export function generarFilasSemanaXml(
   const tpl = normalizarPlantillaS140(plantilla || config?.s140Plantilla)
   const colores = resolverColoresPlantilla(tpl)
   const { mostrarHorarios, mostrarDuraciones, abreviarNombres, densidad } = tpl
+  const porPagina = opcionesXml?.porPagina || resolverSemanasPorPagina(tpl)
+  const tieneImagen = Boolean(tpl.mostrarImagenesEpub && opcionesXml?.imageRId && semana.imagen)
+  const escala = resolverEscalaXml({ porPagina, densidad, tieneImagen })
 
   const fechaTexto = semana.fecha_reunion ||
     (semana.fecha_inicio
@@ -1206,12 +1323,13 @@ export function generarFilasSemanaXml(
       capituloTexto,
       semana.presidente,
       semana.esDesplazada,
-      abreviarNombres
+      abreviarNombres,
+      escala
     )
   )
 
   // Ilustración semanal EPUB (si aplica y se incrustó relación de imagen)
-  if (tpl.mostrarImagenesEpub && opcionesXml?.imageRId && semana.imagen) {
+  if (tieneImagen) {
     filas.push(
       generarFilaImagenXml({
         rId: opcionesXml.imageRId,
@@ -1229,7 +1347,7 @@ export function generarFilasSemanaXml(
       semana.can_ap,
       semana.oracion_ap,
       colores.tbHex,
-      { mostrarHorarios, abreviarNombres }
+      { mostrarHorarios, abreviarNombres, escala }
     )
   )
 
@@ -1239,15 +1357,15 @@ export function generarFilasSemanaXml(
       horarios.apertura.intro,
       mostrarDuraciones ? 'Palabras de introducción (1 min.)' : 'Palabras de introducción',
       colores.tbHex,
-      { mostrarHorarios }
+      { mostrarHorarios, escala }
     )
   )
 
   // Espaciador fino
-  filas.push(generarFilaEspaciador(144))
+  filas.push(generarFilaEspaciador(escala.sepSection))
 
   // ── SECCIÓN 1: TESOROS DE LA BIBLIA ──
-  filas.push(generarFilaBannerSeccion('TESOROS DE LA BIBLIA', colores.tbHex, true))
+  filas.push(generarFilaBannerSeccion('TESOROS DE LA BIBLIA', colores.tbHex, true, escala))
 
   filas.push(
     generarFilaParteDinamica({
@@ -1263,6 +1381,7 @@ export function generarFilasSemanaXml(
       densidad,
       referencia: semana.tb_ref,
       descripcion: semana.tb_desc,
+      escala,
     })
   )
 
@@ -1280,6 +1399,7 @@ export function generarFilasSemanaXml(
       densidad,
       referencia: semana.pe_ref,
       descripcion: semana.pe_desc,
+      escala,
     })
   )
 
@@ -1297,13 +1417,14 @@ export function generarFilasSemanaXml(
       densidad,
       referencia: semana.lb_ref,
       descripcion: semana.lb_desc,
+      escala,
     })
   )
 
-  filas.push(generarFilaEspaciador(144))
+  filas.push(generarFilaEspaciador(escala.sepSection))
 
   // ── SECCIÓN 2: SEAMOS MEJORES MAESTROS ──
-  filas.push(generarFilaBannerSeccion('SEAMOS MEJORES MAESTROS', colores.smtHex, true))
+  filas.push(generarFilaBannerSeccion('SEAMOS MEJORES MAESTROS', colores.smtHex, true, escala))
 
   smtPartes.forEach((p, idx) => {
     const num = numeroCorrelativo++
@@ -1336,18 +1457,22 @@ export function generarFilasSemanaXml(
         densidad,
         referencia: p.referencia,
         descripcion: p.descripcion,
+        escala,
       })
     )
   })
 
-  filas.push(generarFilaEspaciador(144))
+  filas.push(generarFilaEspaciador(escala.sepSection))
 
   // ── SECCIÓN 3: NUESTRA VIDA CRISTIANA ──
-  filas.push(generarFilaBannerSeccion('NUESTRA VIDA CRISTIANA', colores.vcHex, false))
+  filas.push(generarFilaBannerSeccion('NUESTRA VIDA CRISTIANA', colores.vcHex, false, escala))
 
   // Canción de Vida Cristiana
   filas.push(
-    generarFilaCancionVC(horarios.vc.cancion, semana.can_vc, colores.vcHex, { mostrarHorarios })
+    generarFilaCancionVC(horarios.vc.cancion, semana.can_vc, colores.vcHex, {
+      mostrarHorarios,
+      escala,
+    })
   )
 
   vcPartes.forEach((v, idx) => {
@@ -1369,6 +1494,7 @@ export function generarFilasSemanaXml(
         densidad,
         referencia: v.referencia,
         descripcion: v.descripcion,
+        escala,
       })
     )
   })
@@ -1393,6 +1519,7 @@ export function generarFilasSemanaXml(
         mostrarHorarios,
         mostrarDuraciones,
         densidad: 'baja',
+        escala,
       })
     )
   } else {
@@ -1418,6 +1545,7 @@ export function generarFilasSemanaXml(
         densidad,
         referencia: semana.ebc_ref,
         descripcion: semana.ebc_desc,
+        escala,
       })
     )
   }
@@ -1428,7 +1556,7 @@ export function generarFilasSemanaXml(
       horarios.cierre.conclu,
       mostrarDuraciones ? 'Palabras de conclusión (3 min.)' : 'Palabras de conclusión',
       colores.vcHex,
-      { mostrarHorarios }
+      { mostrarHorarios, escala }
     )
   )
 
@@ -1439,7 +1567,7 @@ export function generarFilasSemanaXml(
       semana.can_ci,
       semana.oracion_ci,
       colores.vcHex,
-      { mostrarHorarios, abreviarNombres }
+      { mostrarHorarios, abreviarNombres, escala }
     )
   )
 
@@ -1489,31 +1617,42 @@ export function generarDocumentoXml(
     // Tabla física de la página
     const filasTabla = []
 
-    // 1. Encabezado institucional de la página (Congregación + Título)
-    filasTabla.push(generarFilaEncabezadoPagina(congregacion))
-    filasTabla.push(generarFilaEspaciador(144))
-
     const idxGlobal1 = idx * porPagina
     const semana1 = semanasPagina[0]
     const semana2 = porPagina === 2 ? semanasPagina[1] : null
+    const paginaTieneImagen = Boolean(
+      tpl.mostrarImagenesEpub &&
+        (imageRelsMap.has(idxGlobal1) || (semana2 && imageRelsMap.has(idxGlobal1 + 1)))
+    )
+    const escalaPagina = resolverEscalaXml({
+      porPagina,
+      densidad: tpl.densidad,
+      tieneImagen: paginaTieneImagen,
+    })
+
+    // 1. Encabezado institucional de la página (Congregación + Título)
+    filasTabla.push(generarFilaEncabezadoPagina(congregacion))
+    filasTabla.push(generarFilaEspaciador(escalaPagina.sepAfterHeader))
 
     // 2. Primera semana de la página
     filasTabla.push(
       generarFilasSemanaXml(semana1, config, tpl, {
         imageRId: imageRelsMap.get(idxGlobal1) || null,
         docPrId: 100 + idxGlobal1,
+        porPagina,
       })
     )
 
     // 3. Segunda semana de la página (si existe)
     if (semana2) {
       const idxGlobal2 = idxGlobal1 + 1
-      // Espaciador entre las dos semanas de la misma página (360 dxa = 18 pt)
-      filasTabla.push(generarFilaEspaciador(360))
+      // Espaciador amplio entre las dos semanas antes de la cabecera de Fecha y Textos
+      filasTabla.push(generarFilaEspaciador(escalaPagina.sepBetweenWeeks))
       filasTabla.push(
         generarFilasSemanaXml(semana2, config, tpl, {
           imageRId: imageRelsMap.get(idxGlobal2) || null,
           docPrId: 100 + idxGlobal2,
+          porPagina,
         })
       )
     }

@@ -16,6 +16,29 @@ export function getEstatusOpts(lista, sexo) {
   return ESTATUS_POR_SEXO_LISTA[`${lista}-${sexo}`] || []
 }
 
+export function canChangeLista({ isEditing = false, sexo = 'F' } = {}) {
+  if (!isEditing) return true
+  return sexo === 'M'
+}
+
+export function resolveListaChange(prevForm, newLista, { isEditing = false } = {}) {
+  const newSexo = newLista === 'Anc/SM' ? 'M' : prevForm.sexo
+  const opts = getEstatusOpts(newLista, newSexo)
+
+  let newEstatus = opts.includes(prevForm.estatus) ? prevForm.estatus : (opts[0] || '')
+  if (!opts.includes(prevForm.estatus) && isEditing) {
+    if (newLista === 'Anc/SM' && prevForm.lista === 'Mat') {
+      newEstatus = opts.includes('Siervo Ministerial') ? 'Siervo Ministerial' : (opts[0] || '')
+    } else if (newLista === 'Mat' && prevForm.lista === 'Anc/SM' && newSexo === 'M') {
+      newEstatus = opts.includes('Matriculado bautizado')
+        ? 'Matriculado bautizado'
+        : (opts[0] || '')
+    }
+  }
+
+  return { ...prevForm, lista: newLista, sexo: newSexo, estatus: newEstatus }
+}
+
 export function getNextClave(personas, lista) {
   const prefix = lista === 'Mat' ? 'M' : 'A'
   const nums = personas
@@ -259,17 +282,22 @@ export function usePersonasController({
   const activeCount = useMemo(() => personas.filter(p => p.activo).length, [personas])
   const inactiveCount = totalCount - activeCount
 
+  const personaOriginal = useMemo(
+    () => (editClave ? personas.find(p => p.clave === editClave) || null : null),
+    [editClave, personas]
+  )
+  const canEditLista = canChangeLista({ isEditing: Boolean(editClave), sexo: form.sexo })
+  const listaChanged = Boolean(personaOriginal && personaOriginal.lista !== form.lista)
+
   const clavePreview = editClave || getNextClave(personas, form.lista)
   const estatusOpts = getEstatusOpts(form.lista, form.sexo)
 
-  const updateFormLista = useCallback(newLista => {
-    setForm(f => {
-      const newSexo = newLista === 'Anc/SM' ? 'M' : f.sexo
-      const opts = getEstatusOpts(newLista, newSexo)
-      const newEstatus = opts.includes(f.estatus) ? f.estatus : (opts[0] || '')
-      return { ...f, lista: newLista, sexo: newSexo, estatus: newEstatus }
-    })
-  }, [])
+  const updateFormLista = useCallback(
+    newLista => {
+      setForm(f => resolveListaChange(f, newLista, { isEditing: Boolean(editClave) }))
+    },
+    [editClave]
+  )
 
   const updateFormSexo = useCallback(newSexo => {
     setForm(f => {
@@ -343,6 +371,14 @@ export function usePersonasController({
       toastError('Selecciona el estatus correspondiente')
       return
     }
+    if (form.lista === 'Anc/SM' && form.sexo !== 'M') {
+      toastError('Solo los varones pueden pertenecer a la lista de Ancianos / SM')
+      return
+    }
+    if (!estatusOpts.includes(form.estatus)) {
+      toastError('El estatus seleccionado no corresponde a la lista y sexo actuales')
+      return
+    }
 
     const duplicado = personas.find(
       p => p.clave !== editClave && p.nombre.trim().toLowerCase() === nombreClean.toLowerCase()
@@ -354,6 +390,20 @@ export function usePersonasController({
         danger: false,
       })
       if (!proceed) return
+    }
+
+    if (editClave && listaChanged && personaOriginal) {
+      const esPromocion = form.lista === 'Anc/SM'
+      const origenLabel = personaOriginal.lista === 'Mat' ? 'Matriculados' : 'Ancianos / SM'
+      const destinoLabel = esPromocion ? 'Ancianos / SM' : 'Matriculados'
+      const okCambioLista = await confirm({
+        title: esPromocion
+          ? `¿Promover a ${nombreClean} a Ancianos / SM?`
+          : `¿Mover a ${nombreClean} a Matriculados?`,
+        message: `Cambiará de ${origenLabel} a ${destinoLabel} con estatus "${form.estatus}". Su clave (${editClave}) y todo su historial de participaciones se conservarán intactos.`,
+        danger: false,
+      })
+      if (!okCambioLista) return
     }
 
     setSaving(true)
@@ -371,7 +421,15 @@ export function usePersonasController({
           .eq('clave', editClave)
 
         if (err) throw err
-        success(`Participante ${editClave} actualizado correctamente`)
+        if (listaChanged) {
+          success(
+            form.lista === 'Anc/SM'
+              ? `${nombreClean} promovido a Ancianos / SM (${form.estatus})`
+              : `${nombreClean} movido a Matriculados (${form.estatus})`
+          )
+        } else {
+          success(`Participante ${editClave} actualizado correctamente`)
+        }
       } else {
         const clave = getNextClave(personas, form.lista)
         const { error: err } = await supabase.from('personas').insert({
@@ -520,6 +578,8 @@ export function usePersonasController({
     fetchHistorialPersona,
     clavePreview,
     estatusOpts,
+    canEditLista,
+    listaChanged,
     startCreate,
     startEdit,
     closeSheet,

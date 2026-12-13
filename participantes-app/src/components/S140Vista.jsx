@@ -9,6 +9,7 @@ import {
   normalizarPlantillaS140,
   resolverColoresPlantilla,
   resolverSemanasPorPagina,
+  resolverEscalaS140,
 } from '../lib/s140PlantillaConfig'
 import {
   resolverDatosAsambleaEvento,
@@ -71,14 +72,14 @@ function formatearPareja(p1, p2, abreviar = true) {
 /**
  * Renderiza la referencia (densidad Media) o descripción completa (densidad Densa) de una parte.
  */
-function DetalleParte({ densidad, referencia, descripcion }) {
+function DetalleParte({ densidad, referencia, descripcion, sizeClass = 'text-[10.5px]' }) {
   if (densidad === 'baja') return null
 
   if (densidad === 'media') {
     const texto = String(referencia || '').trim()
     if (!texto) return null
     return (
-      <div className="s140-detalle-parte text-[10.5px] text-zinc-600 leading-snug mt-0.5 font-normal">
+      <div className={`s140-detalle-parte ${sizeClass} text-zinc-600 leading-snug mt-0.5 font-normal`}>
         {texto}
       </div>
     )
@@ -91,7 +92,7 @@ function DetalleParte({ densidad, referencia, descripcion }) {
   if (lineas.length === 0) return null
 
   return (
-    <div className="s140-detalle-parte text-[10.5px] text-zinc-700 leading-snug mt-0.5 space-y-0.5 font-normal">
+    <div className={`s140-detalle-parte ${sizeClass} text-zinc-700 leading-snug mt-0.5 space-y-0.5 font-normal`}>
       {lineas.map((linea, i) => (
         <p key={i} className="m-0">
           {linea}
@@ -104,7 +105,7 @@ function DetalleParte({ densidad, referencia, descripcion }) {
 /**
  * Ilustración semanal extraída del EPUB en modo banner o miniatura lateral.
  */
-function ImagenSemanaRow({ imagen, estilo = 'banner', colSpan = 4 }) {
+function ImagenSemanaRow({ imagen, estilo = 'banner', colSpan = 4, porPagina = 2 }) {
   if (!imagen?.dataUrl) return null
   const pie = imagen.caption || imagen.alt || ''
 
@@ -140,12 +141,14 @@ function ImagenSemanaRow({ imagen, estilo = 'banner', colSpan = 4 }) {
 
   return (
     <tr>
-      <td colSpan={colSpan} className="pt-1 pb-1.5">
+      <td colSpan={colSpan} className="pt-1 pb-2">
         <figure className="s140-imagen-banner m-0">
           <img
             src={imagen.dataUrl}
             alt={imagen.alt || 'Ilustración de la semana'}
-            className="w-full max-h-[115px] object-cover rounded border border-zinc-200"
+            className={`w-full object-cover rounded border border-zinc-200 ${
+              porPagina === 1 ? 'max-h-[145px]' : 'max-h-[115px]'
+            }`}
           />
           {pie && (
             <figcaption className="text-[10px] text-zinc-600 italic mt-0.5 text-center leading-tight">
@@ -161,16 +164,29 @@ function ImagenSemanaRow({ imagen, estilo = 'banner', colSpan = 4 }) {
 /**
  * Encabezado de página institucional (con Cambria para la congregación y doble borde inferior)
  */
-function PageHeader({ nombreCongregacion }) {
+function PageHeader({ nombreCongregacion, porPagina = 2 }) {
+  const esUnaPorPag = porPagina === 1
   return (
-    <div className="flex items-baseline justify-between s140-header-line pb-1 mb-2.5">
+    <div
+      className={`flex items-baseline justify-between s140-header-line ${
+        esUnaPorPag ? 'pb-1.5 mb-5' : 'pb-1 mb-3'
+      }`}
+    >
       <div className="text-left">
-        <span className="s140-fuente-cuerpo text-[13.5pt] font-bold tracking-normal text-zinc-900">
+        <span
+          className={`s140-fuente-cuerpo font-bold tracking-normal text-zinc-900 ${
+            esUnaPorPag ? 'text-[15pt]' : 'text-[13.5pt]'
+          }`}
+        >
           {nombreCongregacion || 'Congregación'}
         </span>
       </div>
       <div className="text-right">
-        <span className="s140-fuente-titulo text-[15.5pt] font-bold tracking-normal text-zinc-950 whitespace-nowrap">
+        <span
+          className={`s140-fuente-titulo font-bold tracking-normal text-zinc-950 whitespace-nowrap ${
+            esUnaPorPag ? 'text-[17pt]' : 'text-[15.5pt]'
+          }`}
+        >
           Programa para la reunión de entre semana
         </span>
       </div>
@@ -191,13 +207,30 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
   const colSpanCompleto = mostrarHorarios ? 4 : 3
 
   const { fechaTexto, capituloTexto } = obtenerEncabezadoSemana(semana)
+  const tieneImagenEpub = Boolean(tpl.mostrarImagenesEpub && semana.imagen?.dataUrl)
+  const escala = resolverEscalaS140({ porPagina, densidad, tieneImagen: tieneImagenEpub })
 
   const colgroup = mostrarHorarios ? (
+    porPagina === 1 ? (
+      <colgroup>
+        <col style={{ width: '7%' }} />
+        <col style={{ width: '42.5%' }} />
+        <col style={{ width: '18.5%' }} />
+        <col style={{ width: '32%' }} />
+      </colgroup>
+    ) : (
+      <colgroup>
+        <col style={{ width: '6.5%' }} />
+        <col style={{ width: '43.5%' }} />
+        <col style={{ width: '17%' }} />
+        <col style={{ width: '33%' }} />
+      </colgroup>
+    )
+  ) : porPagina === 1 ? (
     <colgroup>
-      <col style={{ width: '6.5%' }} />
-      <col style={{ width: '43.5%' }} />
-      <col style={{ width: '17%' }} />
-      <col style={{ width: '33%' }} />
+      <col style={{ width: '49.5%' }} />
+      <col style={{ width: '18.5%' }} />
+      <col style={{ width: '32%' }} />
     </colgroup>
   ) : (
     <colgroup>
@@ -510,16 +543,22 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
   const numeroEBC = numeroActual
 
   return (
-    <div className="s140-semana-bloque text-zinc-950 text-[12.5px] leading-[1.22] select-text">
+    <div
+      data-s140-escala={escala.modo}
+      className={`s140-semana-bloque text-zinc-950 ${escala.bloqueText} select-text`}
+    >
       <table className="w-full border-collapse table-fixed bg-white">
         {colgroup}
         <tbody>
           {/* ── FILA 1: FECHA Y PRESIDENTE ── */}
           <tr>
-            <td colSpan={colSpanTitulo} className="s140-fuente-serif py-[1.5px] font-bold text-[12.5px] text-zinc-950">
+            <td
+              colSpan={colSpanTitulo}
+              className={`s140-fuente-serif ${escala.fechaRowPad} font-bold ${escala.fechaText} text-zinc-950`}
+            >
               <span className="align-middle">{fechaTexto}</span>
               {capituloTexto && (
-                <span className="ml-5 align-middle">{capituloTexto}</span>
+                <span className={`${escala.capGap} align-middle`}>{capituloTexto}</span>
               )}
               {semana.esDesplazada && semana.fecha_efectiva && (
                 <span className="ml-2 inline-block px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-900 border border-amber-300 print:border-zinc-400 print:bg-zinc-100 print:text-zinc-900 align-middle">
@@ -527,65 +566,80 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
                 </span>
               )}
             </td>
-            <td className="py-[1.5px]">
-              <div className="text-right font-bold text-[10px] text-zinc-600">
+            <td className={escala.fechaRowPad}>
+              <div className={`text-right font-bold ${escala.rolText} text-zinc-600`}>
                 Presidente:
               </div>
             </td>
-            <td className="s140-fuente-serif py-[1.5px] text-left font-normal text-[12.5px] text-zinc-950 pl-2">
+            <td
+              className={`s140-fuente-serif ${escala.fechaRowPad} text-left font-normal ${escala.nombreText} text-zinc-950 pl-2`}
+            >
               {formatearParticipante(semana.presidente, abreviarNombres)}
             </td>
           </tr>
 
           {/* ── ILUSTRACIÓN SEMANAL EPUB (si está habilitada) ── */}
-          {tpl.mostrarImagenesEpub && semana.imagen?.dataUrl && (
+          {tieneImagenEpub && (
             <ImagenSemanaRow
               imagen={semana.imagen}
               estilo={tpl.estiloImagenEpub}
               colSpan={colSpanCompleto}
+              porPagina={porPagina}
             />
           )}
 
           {/* ── APERTURA: CANCIÓN Y PALABRAS DE INTRODUCCIÓN ── */}
           <tr>
             {mostrarHorarios && (
-              <td className="py-[1.5px] text-left font-bold text-[11px] text-zinc-700">
+              <td className={`${escala.rowPad} text-left font-bold ${escala.horaText} text-zinc-700`}>
                 {horarios.apertura.cancion}
               </td>
             )}
-            <td className="py-[1.5px] text-zinc-950 text-[12.5px]">
-              <span className="inline-block mr-1.5 text-[8.5px] leading-none select-none" style={{ color: colores.tb }}>●</span>
+            <td className={`${escala.rowPad} text-zinc-950 ${escala.tituloText}`}>
+              <span
+                className={`inline-block mr-1.5 ${escala.bulletText} leading-none select-none`}
+                style={{ color: colores.tb }}
+              >
+                ●
+              </span>
               <span className="font-bold">Canción {semana.can_ap || ''}</span>
             </td>
-            <td className="py-[1.5px]">
-              <div className="text-right font-bold text-[10px] text-zinc-600">
+            <td className={escala.rowPad}>
+              <div className={`text-right font-bold ${escala.rolText} text-zinc-600`}>
                 Oración:
               </div>
             </td>
-            <td className="s140-fuente-serif py-[1.5px] text-left font-normal text-[12.5px] text-zinc-950 pl-2">
+            <td
+              className={`s140-fuente-serif ${escala.rowPad} text-left font-normal ${escala.nombreText} text-zinc-950 pl-2`}
+            >
               {formatearParticipante(semana.oracion_ap, abreviarNombres)}
             </td>
           </tr>
 
           <tr>
             {mostrarHorarios && (
-              <td className="py-[1.5px] text-left font-bold text-[11px] text-zinc-700">
+              <td className={`${escala.rowPad} text-left font-bold ${escala.horaText} text-zinc-700`}>
                 {horarios.apertura.intro}
               </td>
             )}
-            <td className="py-[1.5px] text-zinc-950 text-[12.5px]">
-              <span className="inline-block mr-1.5 text-[8.5px] leading-none select-none" style={{ color: colores.tb }}>●</span>
+            <td className={`${escala.rowPad} text-zinc-950 ${escala.tituloText}`}>
+              <span
+                className={`inline-block mr-1.5 ${escala.bulletText} leading-none select-none`}
+                style={{ color: colores.tb }}
+              >
+                ●
+              </span>
               <span>
                 Palabras de introducción{mostrarDuraciones ? ' (1 min.)' : ''}
               </span>
             </td>
-            <td className="py-[1.5px]"></td>
-            <td className="py-[1.5px]"></td>
+            <td className={escala.rowPad}></td>
+            <td className={escala.rowPad}></td>
           </tr>
 
           {/* Separador */}
-          <tr className="h-[4px]">
-            <td colSpan={colSpanCompleto} className="h-[4px] p-0"></td>
+          <tr className={escala.sepHeight}>
+            <td colSpan={colSpanCompleto} className={`${escala.sepHeight} p-0`}></td>
           </tr>
 
           {/* ── SECCIÓN 1: TESOROS DE LA BIBLIA ── */}
@@ -593,20 +647,20 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
             <td
               colSpan={colSpanTitulo}
               style={{ backgroundColor: colores.tb }}
-              className="px-2 py-[2px] text-white"
+              className={`${escala.bannerPad} text-white`}
             >
               <div className="flex items-center gap-1.5">
                 {mostrarIconosSeccion && (
-                  <TesorosIcon className="w-3.5 h-3.5 shrink-0 text-white" />
+                  <TesorosIcon className={`${escala.bannerIcon} shrink-0 text-white`} />
                 )}
-                <span className="font-bold text-[11px] tracking-wider uppercase text-white">
+                <span className={`font-bold ${escala.bannerText} tracking-wider uppercase text-white`}>
                   TESOROS DE LA BIBLIA
                 </span>
               </div>
             </td>
             <td className="py-[2px]"></td>
             <td className="py-[2px] text-left pl-2">
-              <span className="text-[10px] font-bold text-zinc-600">
+              <span className={`${escala.auditorioText} font-bold text-zinc-600`}>
                 Auditorio principal
               </span>
             </td>
@@ -614,94 +668,109 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
 
           <tr>
             {mostrarHorarios && (
-              <td className="py-[1.5px] text-left font-bold text-[11px] text-zinc-700 align-top">
+              <td
+                className={`${escala.rowPad} text-left font-bold ${escala.horaText} text-zinc-700 align-top`}
+              >
                 {horarios.tb.discurso}
               </td>
             )}
-            <td className="py-[1.5px] text-zinc-950 text-[12.5px] leading-[1.22] align-top">
+            <td className={`${escala.rowPad} text-zinc-950 ${escala.tituloText} align-top`}>
               <div>
                 1. {semana.tb_titulo || 'Discurso de Tesoros'}{' '}
                 {mostrarDuraciones && (
-                  <span className="text-[11px] text-zinc-600 font-normal">(10 mins.)</span>
+                  <span className={`${escala.duracionText} text-zinc-600 font-normal`}>(10 mins.)</span>
                 )}
               </div>
               <DetalleParte
                 densidad={densidad}
                 referencia={semana.tb_ref}
                 descripcion={semana.tb_desc}
+                sizeClass={escala.detalleText}
               />
             </td>
-            <td className="py-[1.5px] align-top">
-              <div className="text-right font-bold text-[10px] text-zinc-600">
+            <td className={`${escala.rowPad} align-top`}>
+              <div className={`text-right font-bold ${escala.rolText} text-zinc-600`}>
                 Conductor:
               </div>
             </td>
-            <td className="s140-fuente-serif py-[1.5px] text-left font-normal text-[12.5px] text-zinc-950 pl-2 align-top">
+            <td
+              className={`s140-fuente-serif ${escala.rowPad} text-left font-normal ${escala.nombreText} text-zinc-950 pl-2 align-top`}
+            >
               {formatearParticipante(semana.tb_cond, abreviarNombres)}
             </td>
           </tr>
 
           <tr>
             {mostrarHorarios && (
-              <td className="py-[1.5px] text-left font-bold text-[11px] text-zinc-700 align-top">
+              <td
+                className={`${escala.rowPad} text-left font-bold ${escala.horaText} text-zinc-700 align-top`}
+              >
                 {horarios.tb.perlas}
               </td>
             )}
-            <td className="py-[1.5px] text-zinc-950 text-[12.5px] leading-[1.22] align-top">
+            <td className={`${escala.rowPad} text-zinc-950 ${escala.tituloText} align-top`}>
               <div>
                 2. Busquemos perlas escondidas{' '}
                 {mostrarDuraciones && (
-                  <span className="text-[11px] text-zinc-600 font-normal">(10 mins.)</span>
+                  <span className={`${escala.duracionText} text-zinc-600 font-normal`}>(10 mins.)</span>
                 )}
               </div>
               <DetalleParte
                 densidad={densidad}
                 referencia={semana.pe_ref}
                 descripcion={semana.pe_desc}
+                sizeClass={escala.detalleText}
               />
             </td>
-            <td className="py-[1.5px] align-top">
-              <div className="text-right font-bold text-[10px] text-zinc-600">
+            <td className={`${escala.rowPad} align-top`}>
+              <div className={`text-right font-bold ${escala.rolText} text-zinc-600`}>
                 Conductor:
               </div>
             </td>
-            <td className="s140-fuente-serif py-[1.5px] text-left font-normal text-[12.5px] text-zinc-950 pl-2 align-top">
+            <td
+              className={`s140-fuente-serif ${escala.rowPad} text-left font-normal ${escala.nombreText} text-zinc-950 pl-2 align-top`}
+            >
               {formatearParticipante(semana.pe_cond, abreviarNombres)}
             </td>
           </tr>
 
           <tr>
             {mostrarHorarios && (
-              <td className="py-[1.5px] text-left font-bold text-[11px] text-zinc-700 align-top">
+              <td
+                className={`${escala.rowPad} text-left font-bold ${escala.horaText} text-zinc-700 align-top`}
+              >
                 {horarios.tb.lectura}
               </td>
             )}
-            <td className="py-[1.5px] text-zinc-950 text-[12.5px] leading-[1.22] align-top">
+            <td className={`${escala.rowPad} text-zinc-950 ${escala.tituloText} align-top`}>
               <div>
                 3. Lectura de la Biblia{' '}
                 {mostrarDuraciones && (
-                  <span className="text-[11px] text-zinc-600 font-normal">(4 mins.)</span>
+                  <span className={`${escala.duracionText} text-zinc-600 font-normal`}>(4 mins.)</span>
                 )}
               </div>
               <DetalleParte
                 densidad={densidad}
                 referencia={semana.lb_ref}
                 descripcion={semana.lb_desc}
+                sizeClass={escala.detalleText}
               />
             </td>
-            <td className="py-[1.5px] align-top">
-              <div className="text-right font-bold text-[10px] text-zinc-600">
+            <td className={`${escala.rowPad} align-top`}>
+              <div className={`text-right font-bold ${escala.rolText} text-zinc-600`}>
                 Estudiante:
               </div>
             </td>
-            <td className="s140-fuente-serif py-[1.5px] text-left font-normal text-[12.5px] text-zinc-950 pl-2 align-top">
+            <td
+              className={`s140-fuente-serif ${escala.rowPad} text-left font-normal ${escala.nombreText} text-zinc-950 pl-2 align-top`}
+            >
               {formatearParticipante(semana.lb_est, abreviarNombres)}
             </td>
           </tr>
 
           {/* Separador */}
-          <tr className="h-[4px]">
-            <td colSpan={colSpanCompleto} className="h-[4px] p-0"></td>
+          <tr className={escala.sepHeight}>
+            <td colSpan={colSpanCompleto} className={`${escala.sepHeight} p-0`}></td>
           </tr>
 
           {/* ── SECCIÓN 2: SEAMOS MEJORES MAESTROS ── */}
@@ -709,20 +778,20 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
             <td
               colSpan={colSpanTitulo}
               style={{ backgroundColor: colores.smt }}
-              className="px-2 py-[2px] text-white"
+              className={`${escala.bannerPad} text-white`}
             >
               <div className="flex items-center gap-1.5">
                 {mostrarIconosSeccion && (
-                  <SmtIcon className="w-3.5 h-3.5 shrink-0 text-white" />
+                  <SmtIcon className={`${escala.bannerIcon} shrink-0 text-white`} />
                 )}
-                <span className="font-bold text-[11px] tracking-wider uppercase text-white">
+                <span className={`font-bold ${escala.bannerText} tracking-wider uppercase text-white`}>
                   SEAMOS MEJORES MAESTROS
                 </span>
               </div>
             </td>
             <td className="py-[2px]"></td>
             <td className="py-[2px] text-left pl-2">
-              <span className="text-[10px] font-bold text-zinc-600">
+              <span className={`${escala.auditorioText} font-bold text-zinc-600`}>
                 Auditorio principal
               </span>
             </td>
@@ -746,29 +815,36 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
             return (
               <tr key={p.numero}>
                 {mostrarHorarios && (
-                  <td className="py-[1.5px] text-left font-bold text-[11px] text-zinc-700 align-top">
+                  <td
+                    className={`${escala.rowPad} text-left font-bold ${escala.horaText} text-zinc-700 align-top`}
+                  >
                     {horaLabel}
                   </td>
                 )}
-                <td className="py-[1.5px] text-zinc-950 text-[12.5px] leading-[1.22] align-top">
+                <td className={`${escala.rowPad} text-zinc-950 ${escala.tituloText} align-top`}>
                   <div>
                     {p.numero}. {p.titulo}{' '}
                     {mostrarDuraciones && (
-                      <span className="text-[11px] text-zinc-600 font-normal">({duracionLabel})</span>
+                      <span className={`${escala.duracionText} text-zinc-600 font-normal`}>({duracionLabel})</span>
                     )}
                   </div>
                   <DetalleParte
                     densidad={densidad}
                     referencia={p.referencia}
                     descripcion={p.descripcion}
+                    sizeClass={escala.detalleText}
                   />
                 </td>
-                <td className="py-[1.5px] align-top">
-                  <div className="text-right font-bold text-[10px] text-zinc-600">
+                <td className={`${escala.rowPad} align-top`}>
+                  <div className={`text-right font-bold ${escala.rolText} text-zinc-600`}>
                     {tieneAyudante || !p.est ? 'Estudiante/Ayudante:' : 'Estudiante:'}
                   </div>
                 </td>
-                <td className={`s140-fuente-serif py-[1.5px] text-left font-normal ${tieneAyudante ? 'text-[11.5px]' : 'text-[12.5px]'} text-zinc-950 pl-2 align-top`}>
+                <td
+                  className={`s140-fuente-serif ${escala.rowPad} text-left font-normal ${
+                    tieneAyudante ? escala.nombreParejaText : escala.nombreText
+                  } text-zinc-950 pl-2 align-top`}
+                >
                   {participanteTexto}
                 </td>
               </tr>
@@ -776,8 +852,8 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
           })}
 
           {/* Separador */}
-          <tr className="h-[4px]">
-            <td colSpan={colSpanCompleto} className="h-[4px] p-0"></td>
+          <tr className={escala.sepHeight}>
+            <td colSpan={colSpanCompleto} className={`${escala.sepHeight} p-0`}></td>
           </tr>
 
           {/* ── SECCIÓN 3: NUESTRA VIDA CRISTIANA ── */}
@@ -785,13 +861,13 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
             <td
               colSpan={colSpanTitulo}
               style={{ backgroundColor: colores.vc }}
-              className="px-2 py-[2px] text-white"
+              className={`${escala.bannerPad} text-white`}
             >
               <div className="flex items-center gap-1.5">
                 {mostrarIconosSeccion && (
-                  <NvcIcon className="w-3.5 h-3.5 shrink-0 text-white" />
+                  <NvcIcon className={`${escala.bannerIcon} shrink-0 text-white`} />
                 )}
-                <span className="font-bold text-[11px] tracking-wider uppercase text-white">
+                <span className={`font-bold ${escala.bannerText} tracking-wider uppercase text-white`}>
                   NUESTRA VIDA CRISTIANA
                 </span>
               </div>
@@ -803,16 +879,21 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
           {/* Canción de Vida Cristiana */}
           <tr>
             {mostrarHorarios && (
-              <td className="py-[1.5px] text-left font-bold text-[11px] text-zinc-700">
+              <td className={`${escala.rowPad} text-left font-bold ${escala.horaText} text-zinc-700`}>
                 {horarios.vc.cancion}
               </td>
             )}
-            <td className="py-[1.5px] text-zinc-950 text-[12.5px]">
-              <span className="inline-block mr-1.5 text-[8.5px] leading-none select-none" style={{ color: colores.vc }}>●</span>
+            <td className={`${escala.rowPad} text-zinc-950 ${escala.tituloText}`}>
+              <span
+                className={`inline-block mr-1.5 ${escala.bulletText} leading-none select-none`}
+                style={{ color: colores.vc }}
+              >
+                ●
+              </span>
               <span className="font-bold">Canción {semana.can_vc || ''}</span>
             </td>
-            <td className="py-[1.5px]"></td>
-            <td className="py-[1.5px]"></td>
+            <td className={escala.rowPad}></td>
+            <td className={escala.rowPad}></td>
           </tr>
 
           {/* Filas dinámicas de VC (máximo 2) */}
@@ -823,29 +904,34 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
             return (
               <tr key={v.numero}>
                 {mostrarHorarios && (
-                  <td className="py-[1.5px] text-left font-bold text-[11px] text-zinc-700 align-top">
+                  <td
+                    className={`${escala.rowPad} text-left font-bold ${escala.horaText} text-zinc-700 align-top`}
+                  >
                     {horaLabel}
                   </td>
                 )}
-                <td className="py-[1.5px] text-zinc-950 text-[12.5px] leading-[1.22] align-top">
+                <td className={`${escala.rowPad} text-zinc-950 ${escala.tituloText} align-top`}>
                   <div>
                     {v.numero}. {v.titulo}{' '}
                     {mostrarDuraciones && (
-                      <span className="text-[11px] text-zinc-600 font-normal">({duracionLabel})</span>
+                      <span className={`${escala.duracionText} text-zinc-600 font-normal`}>({duracionLabel})</span>
                     )}
                   </div>
                   <DetalleParte
                     densidad={densidad}
                     referencia={v.referencia}
                     descripcion={v.descripcion}
+                    sizeClass={escala.detalleText}
                   />
                 </td>
-                <td className="py-[1.5px] align-top">
-                  <div className="text-right font-bold text-[10px] text-zinc-600">
+                <td className={`${escala.rowPad} align-top`}>
+                  <div className={`text-right font-bold ${escala.rolText} text-zinc-600`}>
                     Conductor:
                   </div>
                 </td>
-                <td className="s140-fuente-serif py-[1.5px] text-left font-normal text-[12.5px] text-zinc-950 pl-2 align-top">
+                <td
+                  className={`s140-fuente-serif ${escala.rowPad} text-left font-normal ${escala.nombreText} text-zinc-950 pl-2 align-top`}
+                >
                   {formatearParticipante(v.cond, abreviarNombres)}
                 </td>
               </tr>
@@ -855,24 +941,26 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
           {/* Estudio Bíblico de la Congregación o Discurso de Servicio (Visita SC) */}
           <tr>
             {mostrarHorarios && (
-              <td className="py-[1.5px] text-left font-bold text-[11px] text-zinc-700 align-top">
+              <td
+                className={`${escala.rowPad} text-left font-bold ${escala.horaText} text-zinc-700 align-top`}
+              >
                 {horarios.vc.ebcHora || (semana.ebc_hora_inicio ? formatHora12(semana.ebc_hora_inicio) : '8:XX')}
               </td>
             )}
-            <td className="py-[1.5px] text-zinc-950 text-[12.5px] leading-[1.22] align-top">
+            <td className={`${escala.rowPad} text-zinc-950 ${escala.tituloText} align-top`}>
               <div>
                 {semana.esVisitaSC ? (
                   <span>
                     {numeroEBC}. Discurso de servicio{' '}
                     {mostrarDuraciones && (
-                      <span className="text-[11px] text-zinc-600 font-normal">(30 mins.)</span>
+                      <span className={`${escala.duracionText} text-zinc-600 font-normal`}>(30 mins.)</span>
                     )}
                   </span>
                 ) : (
                   <span>
                     {numeroEBC}. Estudio bíblico de la congregación{' '}
                     {mostrarDuraciones && (
-                      <span className="text-[11px] text-zinc-600 font-normal">(30 mins.)</span>
+                      <span className={`${escala.duracionText} text-zinc-600 font-normal`}>(30 mins.)</span>
                     )}
                   </span>
                 )}
@@ -882,15 +970,20 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
                   densidad={densidad}
                   referencia={semana.ebc_ref}
                   descripcion={semana.ebc_desc}
+                  sizeClass={escala.detalleText}
                 />
               )}
             </td>
-            <td className="py-[1.5px] align-top">
-              <div className="text-right font-bold text-[10px] text-zinc-600">
+            <td className={`${escala.rowPad} align-top`}>
+              <div className={`text-right font-bold ${escala.rolText} text-zinc-600`}>
                 {semana.esVisitaSC ? 'Discursante:' : 'Conductor/Lector:'}
               </div>
             </td>
-            <td className={`s140-fuente-serif py-[1.5px] text-left font-normal ${semana.ebc_cond && semana.ebc_lect ? 'text-[11.5px]' : 'text-[12.5px]'} text-zinc-950 pl-2 align-top`}>
+            <td
+              className={`s140-fuente-serif ${escala.rowPad} text-left font-normal ${
+                semana.ebc_cond && semana.ebc_lect ? escala.nombreParejaText : escala.nombreText
+              } text-zinc-950 pl-2 align-top`}
+            >
               {semana.esVisitaSC ? (
                 formatearParticipante(semana.ebc_cond || 'Superintendente de Circuito', abreviarNombres)
               ) : (semana.ebc_cond || semana.ebc_lect ? (
@@ -904,37 +997,49 @@ function SemanaBloque({ semana, config = null, plantilla = null, porPagina = 2 }
           {/* Palabras de conclusión */}
           <tr>
             {mostrarHorarios && (
-              <td className="py-[1.5px] text-left font-bold text-[11px] text-zinc-700">
+              <td className={`${escala.rowPad} text-left font-bold ${escala.horaText} text-zinc-700`}>
                 {horarios.cierre.conclu}
               </td>
             )}
-            <td className="py-[1.5px] text-zinc-950 text-[12.5px]">
-              <span className="inline-block mr-1.5 text-[8.5px] leading-none select-none" style={{ color: colores.vc }}>●</span>
+            <td className={`${escala.rowPad} text-zinc-950 ${escala.tituloText}`}>
+              <span
+                className={`inline-block mr-1.5 ${escala.bulletText} leading-none select-none`}
+                style={{ color: colores.vc }}
+              >
+                ●
+              </span>
               <span>
                 Palabras de conclusión{mostrarDuraciones ? ' (3 min.)' : ''}
               </span>
             </td>
-            <td className="py-[1.5px]"></td>
-            <td className="py-[1.5px]"></td>
+            <td className={escala.rowPad}></td>
+            <td className={escala.rowPad}></td>
           </tr>
 
           {/* Canción y oración final */}
           <tr>
             {mostrarHorarios && (
-              <td className="py-[1.5px] text-left font-bold text-[11px] text-zinc-700">
+              <td className={`${escala.rowPad} text-left font-bold ${escala.horaText} text-zinc-700`}>
                 {horarios.cierre.cancion}
               </td>
             )}
-            <td className="py-[1.5px] text-zinc-950 text-[12.5px]">
-              <span className="inline-block mr-1.5 text-[8.5px] leading-none select-none" style={{ color: colores.vc }}>●</span>
+            <td className={`${escala.rowPad} text-zinc-950 ${escala.tituloText}`}>
+              <span
+                className={`inline-block mr-1.5 ${escala.bulletText} leading-none select-none`}
+                style={{ color: colores.vc }}
+              >
+                ●
+              </span>
               <span className="font-bold">Canción {semana.can_ci || ''}</span>
             </td>
-            <td className="py-[1.5px]">
-              <div className="text-right font-bold text-[10px] text-zinc-600">
+            <td className={escala.rowPad}>
+              <div className={`text-right font-bold ${escala.rolText} text-zinc-600`}>
                 Oración:
               </div>
             </td>
-            <td className="s140-fuente-serif py-[1.5px] text-left font-normal text-[12.5px] text-zinc-950 pl-2">
+            <td
+              className={`s140-fuente-serif ${escala.rowPad} text-left font-normal ${escala.nombreText} text-zinc-950 pl-2`}
+            >
               {formatearParticipante(semana.oracion_ci, abreviarNombres)}
             </td>
           </tr>
@@ -956,7 +1061,7 @@ export default function S140Vista({
 }) {
   if (!semanas || semanas.length === 0) {
     return (
-      <div className="p-8 text-center text-zinc-500 bg-white rounded-lg border border-zinc-200">
+      <div className="p-8 text-center text-text3 bg-surface rounded-lg border border-border">
         <p className="text-sm font-medium">No hay semanas disponibles para generar el formulario S-140.</p>
       </div>
     )
@@ -976,38 +1081,68 @@ export default function S140Vista({
       {paginas.map((semanasPagina, idx) => {
         const esUltima = idx === paginas.length - 1
         const [semana1, semana2] = semanasPagina
+        const esCompactoDosPorPag =
+          porPagina === 2 &&
+          (tpl.densidad !== 'baja' ||
+            Boolean(
+              tpl.mostrarImagenesEpub &&
+                (semana1?.imagen?.dataUrl || semana2?.imagen?.dataUrl)
+            ))
 
         return (
           <React.Fragment key={idx}>
             <div
+              data-por-pagina={porPagina}
               className={`s140-pagina flex flex-col justify-between${
                 esUltima ? ' s140-pagina-ultima' : ''
               }`}
             >
-              <div>
-                <PageHeader nombreCongregacion={nombreCongregacion} />
+              <div className="flex-1 flex flex-col min-h-0">
+                <PageHeader nombreCongregacion={nombreCongregacion} porPagina={porPagina} />
 
-                <div className="flex flex-col justify-start gap-4">
-                  <SemanaBloque
-                    semana={semana1}
-                    config={config}
-                    plantilla={tpl}
-                    porPagina={porPagina}
-                  />
-
-                  {porPagina === 2 &&
-                    (semana2 ? (
+                {porPagina === 2 ? (
+                  <div
+                    className={`flex-1 flex flex-col ${
+                      esCompactoDosPorPag ? 'gap-5' : 'gap-8'
+                    }`}
+                  >
+                    <div className="flex-1 flex flex-col justify-start">
                       <SemanaBloque
-                        semana={semana2}
+                        semana={semana1}
                         config={config}
                         plantilla={tpl}
                         porPagina={porPagina}
                       />
+                    </div>
+
+                    {semana2 ? (
+                      <div
+                        className={`flex-1 flex flex-col justify-start ${
+                          esCompactoDosPorPag ? 'pt-1' : 'pt-4'
+                        }`}
+                      >
+                        <SemanaBloque
+                          semana={semana2}
+                          config={config}
+                          plantilla={tpl}
+                          porPagina={porPagina}
+                        />
+                      </div>
                     ) : (
                       /* Si el total de semanas es impar en 2/pág, la mitad inferior queda vacía sin filas falsas */
                       <div className="flex-1 min-h-[140px] pointer-events-none" />
-                    ))}
-                </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex-1 flex flex-col justify-start pt-1">
+                    <SemanaBloque
+                      semana={semana1}
+                      config={config}
+                      plantilla={tpl}
+                      porPagina={porPagina}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Pie de página oficial S-140 */}

@@ -352,9 +352,9 @@ export default function S140Preview() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col selection:bg-emerald-500/20 print:block print:bg-white print:text-black print:min-h-0">
+    <div className="min-h-screen bg-[#e8e0d2] dark:bg-[#161618] text-text1 flex flex-col selection:bg-emerald-500/20 print:block print:bg-white print:text-black print:min-h-0">
       {/* ── BARRA SUPERIOR DE HERRAMIENTAS (Solo visible en pantalla) ── */}
-      <header className="sticky top-0 z-50 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 px-4 sm:px-6 py-3 shadow-xs print:hidden">
+      <header className="sticky top-0 z-50 bg-[#f5efe3]/92 dark:bg-[#1c1c1f]/92 backdrop-blur-md border-b border-[#d8cebc] dark:border-zinc-800/90 px-4 sm:px-6 py-3 shadow-xs print:hidden">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3 w-full sm:w-auto">
             <Button
@@ -368,7 +368,7 @@ export default function S140Preview() {
             <div>
               <h1 className="text-sm font-semibold text-text1 leading-tight flex items-center gap-2 flex-wrap">
                 <span>Vista Previa S-140</span>
-                <span className="text-xs font-normal text-text3 px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800">
+                <span className="text-xs font-normal text-text3 px-2 py-0.5 rounded-full bg-[#e8e0d2]/80 dark:bg-zinc-800/90">
                   {semanasMostradas.length}{' '}
                   {semanasMostradas.length === 1 ? 'semana' : 'semanas'} · {totalPaginas}{' '}
                   {totalPaginas === 1 ? 'página' : 'páginas'}
@@ -393,7 +393,7 @@ export default function S140Preview() {
                 className={`hidden md:inline-block text-[10px] px-1.5 py-0.5 rounded-md font-mono ${
                   menuPlantillaOpen
                     ? 'bg-white/20 text-white'
-                    : 'bg-zinc-100 dark:bg-zinc-800 text-text3'
+                    : 'bg-[#e8e0d2]/80 dark:bg-zinc-800/90 text-text3'
                 }`}
               >
                 {resumenBadgePlantilla}
@@ -424,16 +424,16 @@ export default function S140Preview() {
               </Button>
 
               {menuWordOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-60 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-xl p-1.5 z-50 animate-fade-in">
+                <div className="absolute right-0 top-full mt-1.5 w-60 bg-[#faf6ee] dark:bg-[#1e1e21] border border-[#d8cebc] dark:border-zinc-800 rounded-xl shadow-xl p-1.5 z-50 animate-fade-in">
                   <button
                     type="button"
                     onClick={() => handleDescargarWord('auto')}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-left text-zinc-900 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 transition-colors cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-left text-text1 hover:bg-[#ede5d6] dark:hover:bg-zinc-800/80 transition-colors cursor-pointer"
                   >
                     <FileDown className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                     <div className="flex flex-col">
-                      <span className="font-semibold text-zinc-900 dark:text-zinc-100">Formato dinámico</span>
-                      <span className="text-[10px] text-zinc-500 font-normal">
+                      <span className="font-semibold text-text1">Formato dinámico</span>
+                      <span className="text-[10px] text-text3 font-normal">
                         Nativo, aplica ajustes de plantilla
                       </span>
                     </div>
@@ -442,12 +442,12 @@ export default function S140Preview() {
                   <button
                     type="button"
                     onClick={() => handleDescargarWord('clasico')}
-                    className="w-full flex items-center gap-2.5 px-3 py-1.5 text-xs font-medium rounded-lg text-left text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 transition-colors cursor-pointer mt-0.5"
+                    className="w-full flex items-center gap-2.5 px-3 py-1.5 text-xs font-medium rounded-lg text-left text-text2 hover:text-text1 hover:bg-[#ede5d6] dark:hover:bg-zinc-800/80 transition-colors cursor-pointer mt-0.5"
                   >
-                    <FileDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                    <FileDown className="w-3.5 h-3.5 text-text3 shrink-0" />
                     <div className="flex flex-col">
                       <span className="font-medium text-[11px]">Plantilla clásica (Respaldo)</span>
-                      <span className="text-[9.5px] text-zinc-500 font-normal">Plantilla fija de 9 semanas</span>
+                      <span className="text-[9.5px] text-text3 font-normal">Plantilla fija de 9 semanas</span>
                     </div>
                   </button>
                 </div>

@@ -9,6 +9,7 @@ import {
   History,
   PowerOff,
   Trash2,
+  ArrowLeftRight,
 } from 'lucide-react'
 import { formatFechaLegible, formatFechaConDia } from '../lib/fechas'
 import { TIPO_LABEL, TIPO_COLOR } from '../lib/conflictosRotacion'
@@ -69,6 +70,8 @@ export default function Personas(props) {
     fetchHistorialPersona,
     clavePreview,
     estatusOpts,
+    canEditLista,
+    listaChanged,
     startCreate,
     startEdit,
     closeSheet,
@@ -402,7 +405,7 @@ export default function Personas(props) {
                 </label>
                 <Select
                   value={form.lista}
-                  disabled={Boolean(editClave)}
+                  disabled={!canEditLista}
                   onChange={e => updateFormLista(e.target.value)}
                   size="md"
                 >
@@ -426,6 +429,24 @@ export default function Personas(props) {
                 </Select>
               </div>
             </div>
+
+            {editClave && listaChanged && (
+              <div className="p-3 rounded-xl bg-amber-bg/70 border border-amber/25 flex items-start gap-2.5 text-xs">
+                <ArrowLeftRight className="w-4 h-4 text-amber shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-semibold text-text1">
+                    {form.lista === 'Anc/SM'
+                      ? 'Promoción a Ancianos / SM'
+                      : 'Cambio de lista a Matriculados'}
+                  </p>
+                  <p className="text-[11px] text-text2 leading-snug">
+                    Se actualizarán su lista y privilegios de asignación. Su clave{' '}
+                    <span className="font-mono font-semibold text-text1">{editClave}</span>{' '}
+                    y todo su historial de participaciones se conservarán intactos.
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-medium text-text2 mb-1.5">

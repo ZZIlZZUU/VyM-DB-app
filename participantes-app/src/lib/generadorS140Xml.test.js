@@ -11,6 +11,7 @@ import {
   generarFilasSemanaXml,
   generarDocumentoXml,
   crearDocxNativo,
+  resolverEscalaXml,
 } from './generadorS140Xml'
 
 describe('generadorS140Xml — Escapado y formato de texto', () => {
@@ -477,5 +478,32 @@ describe('generadorS140Xml — Personalización de plantilla (colores, densidad 
     expect(docXml).toContain('CONMEMORACIÓN')
     expect(docXml).toContain('Conmemoración de la muerte de Cristo')
     expect(docXml).toContain('Salón del Reino El Recreo')
+  })
+
+  it('escala fuente y espaciado en Word XML para 1 semana/página y separa ampliamente 2 semanas/página', () => {
+    const esc1 = resolverEscalaXml({ porPagina: 1, densidad: 'baja', tieneImagen: false })
+    const esc2 = resolverEscalaXml({ porPagina: 2, densidad: 'baja', tieneImagen: false })
+
+    expect(Number(esc1.szBody)).toBeGreaterThan(Number(esc2.szBody))
+    expect(Number(esc1.szFecha)).toBeGreaterThan(Number(esc2.szFecha))
+    expect(esc1.trHeight).toBeGreaterThan(esc2.trHeight)
+    expect(esc2.sepBetweenWeeks).toBeGreaterThanOrEqual(720)
+
+    const xmlUna = generarDocumentoXml(
+      [semanaEnriquecida],
+      'Congregación El Recreo',
+      '19:00',
+      { semanasPorPagina: 1, densidad: 'baja' }
+    )
+    expect(xmlUna).toContain(`w:sz w:val="${esc1.szBody}"`)
+    expect(xmlUna).toContain(`w:trHeight w:val="${esc1.trHeight}"`)
+
+    const xmlDos = generarDocumentoXml(
+      [semanaEnriquecida, { ...semanaEnriquecida, fecha_inicio: '2026-11-09' }],
+      'Congregación El Recreo',
+      '19:00',
+      { semanasPorPagina: 2, densidad: 'baja' }
+    )
+    expect(xmlDos).toContain(`w:trHeight w:hRule="exact" w:val="${esc2.sepBetweenWeeks}"`)
   })
 })

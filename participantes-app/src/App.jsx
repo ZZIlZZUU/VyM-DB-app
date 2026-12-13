@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, lazy, Suspense } from 'react'
+import { useState, useEffect, useCallback, Suspense } from 'react'
+import { lazyWithRetry } from './lib/chunkRecovery'
 import { supabase } from './lib/supabase'
 import { queryClient } from './core/queryClient'
 import { limpiarDatosSensiblesLogout, registrarEventoSeguridad } from './lib/seguridad'
@@ -28,26 +29,26 @@ import { Dialog } from './components/ui/Dialog'
 import { Button } from './components/ui/Button'
 import { ShieldAlert, Clock } from 'lucide-react'
 
-// Lazy-loaded pages (Code-Splitting por vista)
-const Home              = lazy(() => import('./pages/Home'))
-const VistaSemanal      = lazy(() => import('./pages/VistaSemanal'))
-const MatrizAnualRework = lazy(() => import('./pages/MatrizAnualRework'))
-const Personas          = lazy(() => import('./pages/Personas'))
-const Registros         = lazy(() => import('./pages/Registros'))
-const Exportar          = lazy(() => import('./pages/Exportar'))
-const Estadisticas      = lazy(() => import('./pages/Estadisticas'))
-const Programa          = lazy(() => import('./pages/Programa'))
-const Usuarios          = lazy(() => import('./pages/Usuarios'))
-const Configuracion     = lazy(() => import('./pages/Configuracion'))
-const HistorialCambios  = lazy(() => import('./pages/HistorialCambios'))
-const CalendarioEventos = lazy(() =>
+// Lazy-loaded pages (Code-Splitting por vista con recuperación ante despliegues)
+const Home              = lazyWithRetry(() => import('./pages/Home'))
+const VistaSemanal      = lazyWithRetry(() => import('./pages/VistaSemanal'))
+const MatrizAnualRework = lazyWithRetry(() => import('./pages/MatrizAnualRework'))
+const Personas          = lazyWithRetry(() => import('./pages/Personas'))
+const Registros         = lazyWithRetry(() => import('./pages/Registros'))
+const Exportar          = lazyWithRetry(() => import('./pages/Exportar'))
+const Estadisticas      = lazyWithRetry(() => import('./pages/Estadisticas'))
+const Programa          = lazyWithRetry(() => import('./pages/Programa'))
+const Usuarios          = lazyWithRetry(() => import('./pages/Usuarios'))
+const Configuracion     = lazyWithRetry(() => import('./pages/Configuracion'))
+const HistorialCambios  = lazyWithRetry(() => import('./pages/HistorialCambios'))
+const CalendarioEventos = lazyWithRetry(() =>
   import('./components/CalendarioEventos').then(m => ({ default: m.CalendarioEventos }))
 )
 
 // Lazy-loaded global overlays
-const PerfilDrawer     = lazy(() => import('./components/PerfilDrawer'))
-const CommandPalette   = lazy(() => import('./components/CommandPalette'))
-const AyudaAtajosModal = lazy(() =>
+const PerfilDrawer     = lazyWithRetry(() => import('./components/PerfilDrawer'))
+const CommandPalette   = lazyWithRetry(() => import('./components/CommandPalette'))
+const AyudaAtajosModal = lazyWithRetry(() =>
   import('./components/AyudaAtajosModal').then(m => ({ default: m.AyudaAtajosModal }))
 )
 

@@ -1,6 +1,7 @@
 import React from 'react'
-import { AlertTriangle, RotateCcw } from 'lucide-react'
+import { AlertTriangle, RotateCcw, RefreshCw } from 'lucide-react'
 import { Button } from './Button'
+import { isChunkLoadError, forceCleanReload } from '../../lib/chunkRecovery'
 
 export class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -17,6 +18,10 @@ export class ErrorBoundary extends React.Component {
   }
 
   handleReset = () => {
+    if (isChunkLoadError(this.state.error)) {
+      forceCleanReload()
+      return
+    }
     this.setState({ hasError: false, error: null })
     if (this.props.onReset) {
       this.props.onReset()
@@ -29,6 +34,8 @@ export class ErrorBoundary extends React.Component {
         return this.props.fallback
       }
 
+      const isChunkError = isChunkLoadError(this.state.error)
+
       return (
         <div className="p-6 my-4 rounded-2xl border border-red-200 dark:border-red-900/40 bg-red-50/60 dark:bg-red-950/20 text-red-900 dark:text-red-200 space-y-4">
           <div className="flex items-start gap-3">
@@ -37,10 +44,15 @@ export class ErrorBoundary extends React.Component {
             </div>
             <div className="space-y-1">
               <h3 className="text-sm font-semibold text-red-800 dark:text-red-300">
-                {this.props.title || 'Ocurrió un problema al cargar esta sección'}
+                {isChunkError
+                  ? 'Nueva versión disponible'
+                  : this.props.title || 'Ocurrió un problema al cargar esta sección'}
               </h3>
               <p className="text-xs text-red-700/80 dark:text-red-400/80 leading-relaxed">
-                {this.state.error?.message || 'Error inesperado durante el renderizado del componente.'}
+                {isChunkError
+                  ? 'La aplicación se actualizó recientemente y este módulo requiere recargar la página para continuar.'
+                  : this.state.error?.message ||
+                    'Error inesperado durante el renderizado del componente.'}
               </p>
             </div>
           </div>
@@ -48,11 +60,11 @@ export class ErrorBoundary extends React.Component {
             <Button
               variant="outline"
               size="sm"
-              icon={RotateCcw}
+              icon={isChunkError ? RefreshCw : RotateCcw}
               onClick={this.handleReset}
               className="text-xs border-red-200 hover:bg-red-100/50 dark:border-red-800 dark:hover:bg-red-900/30"
             >
-              Reintentar
+              {isChunkError ? 'Recargar aplicación' : 'Reintentar'}
             </Button>
           </div>
         </div>

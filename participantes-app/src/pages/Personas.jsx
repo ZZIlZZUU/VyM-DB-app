@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
+import { lazyWithRetry } from '../lib/chunkRecovery'
 import {
   Search,
   UserPlus,
@@ -26,8 +27,8 @@ import { Input } from '../components/ui/Input'
 import { Select } from '../components/ui/Select'
 import { Sheet } from '../components/ui/Sheet'
 
-const PersonasDesktop = lazy(() => import('../environments/desktop/personas/PersonasDesktop'))
-const PersonasMobile = lazy(() => import('../environments/mobile/personas/PersonasMobile'))
+const PersonasDesktop = lazyWithRetry(() => import('../environments/desktop/personas/PersonasDesktop'))
+const PersonasMobile = lazyWithRetry(() => import('../environments/mobile/personas/PersonasMobile'))
 
 export default function Personas(props) {
   const { isDesktop } = useEnvironment()

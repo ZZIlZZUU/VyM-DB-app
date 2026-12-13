@@ -1,16 +1,19 @@
-import { StrictMode, lazy, Suspense } from 'react'
+import { StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from './core/queryClient'
 import ProtectedRoute from './components/ProtectedRoute'
+import { lazyWithRetry, setupChunkErrorRecovery } from './lib/chunkRecovery'
 import './index.css'
 
-const Login             = lazy(() => import('./pages/Login'))
-const SetPassword       = lazy(() => import('./pages/SetPassword'))
-const CompletarRegistro = lazy(() => import('./pages/CompletarRegistro'))
-const S140Preview       = lazy(() => import('./pages/S140Preview'))
-const App               = lazy(() => import('./App'))
+setupChunkErrorRecovery()
+
+const Login             = lazyWithRetry(() => import('./pages/Login'))
+const SetPassword       = lazyWithRetry(() => import('./pages/SetPassword'))
+const CompletarRegistro = lazyWithRetry(() => import('./pages/CompletarRegistro'))
+const S140Preview       = lazyWithRetry(() => import('./pages/S140Preview'))
+const App               = lazyWithRetry(() => import('./App'))
 
 function RouteFallback() {
   return (

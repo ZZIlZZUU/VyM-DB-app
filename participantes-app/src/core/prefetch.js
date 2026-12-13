@@ -5,6 +5,8 @@
  * visible de carga al hacer clic.
  */
 
+import { runWithoutPreloadReload } from '../lib/chunkRecovery'
+
 const PREFETCH_MAP = {
   home: () => import('../pages/Home'),
   semanal: () => import('../pages/VistaSemanal'),
@@ -33,11 +35,11 @@ export function prefetchView(viewId) {
     // Usar requestIdleCallback cuando esté disponible para no competir con renders activos
     if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
       window.requestIdleCallback(() => {
-        loader().catch(() => prefetched.delete(viewId))
+        runWithoutPreloadReload(loader).catch(() => prefetched.delete(viewId))
       }, { timeout: 1500 })
     } else {
       setTimeout(() => {
-        loader().catch(() => prefetched.delete(viewId))
+        runWithoutPreloadReload(loader).catch(() => prefetched.delete(viewId))
       }, 50)
     }
   }

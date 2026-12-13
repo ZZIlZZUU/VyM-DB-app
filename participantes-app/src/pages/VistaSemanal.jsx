@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react'
+import { lazyWithRetry } from '../lib/chunkRecovery'
 import { useNavigate } from 'react-router-dom'
 import {
   Calendar,
@@ -66,7 +67,7 @@ import { Select } from '../components/ui/Select'
 import { EmptyState } from '../components/ui/EmptyState'
 import { SkeletonBlock } from '../components/Skeleton'
 
-const S140Vista = lazy(() => import('../components/S140Vista'))
+const S140Vista = lazyWithRetry(() => import('../components/S140Vista'))
 
 const SECCIONES_ORDEN = ['APERTURA', 'TB', 'SMT', 'VC', 'CIERRE']
 

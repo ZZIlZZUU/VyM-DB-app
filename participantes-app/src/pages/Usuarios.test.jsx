@@ -60,6 +60,10 @@ vi.mock('../core/queries/useAppQueries', () => ({
     ],
     refetch: vi.fn(),
   }),
+  useUsuariosBloqueosQuery: () => ({
+    data: [],
+    refetch: vi.fn(),
+  }),
 }))
 
 describe('Usuarios - validación de invitación y estado de registro', () => {

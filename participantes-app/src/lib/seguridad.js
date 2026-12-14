@@ -58,6 +58,10 @@ export const EVENTO_SEGURIDAD_META = {
     label: 'Verificación 2FA',
     variant: 'success',
   },
+  MFA_ADMIN_RESET: {
+    label: '2FA restablecido por admin',
+    variant: 'warning',
+  },
   PASSWORD_CHANGED: {
     label: 'Contraseña actualizada',
     variant: 'success',
@@ -85,6 +89,18 @@ export const EVENTO_SEGURIDAD_META = {
   IDLE_LOGOUT: {
     label: 'Cierre por inactividad',
     variant: 'neutral',
+  },
+  BRUTE_FORCE_ALERT: {
+    label: 'Alerta de intentos fallidos',
+    variant: 'warning',
+  },
+  ACCOUNT_LOCKED: {
+    label: 'Cuenta bloqueada por seguridad',
+    variant: 'danger',
+  },
+  ACCOUNT_UNLOCKED: {
+    label: 'Cuenta desbloqueada',
+    variant: 'success',
   },
 }
 
@@ -463,86 +479,391 @@ export async function limpiarDatosSensiblesLogout(queryClientInstance) {
 const MEMORY_THROTTLES = new Map()
 
 /**
- * Controlador de enfriamiento progresivo anti-fuerza bruta por intentos fallidos.
+ * Escala híbrida progresiva contra fuerza bruta:
+ * - Nivel 1: tras 4 intentos -> enfriamiento de 5 min
+ * - Nivel 2: tras 4 intentos -> enfriamiento de 15 min
+ * - Nivel 3: tras 3 intentos -> enfriamiento de 30 min
+ * - Nivel 4: tras 3 intentos -> enfriamiento de 1 hora + correo de alerta con IP/ubicación
+ * - Nivel 5: tras 2 intentos -> bloqueo total de cuenta hasta recuperación + correo
  */
-export function createAttemptThrottle(
-  storageKey,
-  { maxAttempts = 5, windowMs = 300000, baseLockoutMs = 30000 } = {}
-) {
+export const BRUTE_FORCE_STAGES = [
+  { level: 1, maxAttempts: 4, durationSeconds: 5 * 60, lockAccount: false },
+  { level: 2, maxAttempts: 4, durationSeconds: 15 * 60, lockAccount: false },
+  { level: 3, maxAttempts: 3, durationSeconds: 30 * 60, lockAccount: false },
+  { level: 4, maxAttempts: 3, durationSeconds: 60 * 60, lockAccount: false, sendsAlertEmail: true },
+  { level: 5, maxAttempts: 2, durationSeconds: 0, lockAccount: true, sendsAlertEmail: true },
+]
+
+const BRUTE_FORCE_WINDOW_RESET_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Formatea segundos restantes en texto compacto legible (ej. "45s", "5 min", "14 min 20s", "1 h").
+ */
+export function formatLockoutRemaining(totalSeconds) {
+  const secs = Math.max(0, Math.ceil(Number(totalSeconds) || 0))
+  if (secs < 60) return `${secs}s`
+  const hours = Math.floor(secs / 3600)
+  const mins = Math.floor((secs % 3600) / 60)
+  const remSecs = secs % 60
+  if (hours > 0) {
+    return mins > 0 ? `${hours} h ${mins} min` : `${hours} h`
+  }
+  return remSecs > 0 ? `${mins} min ${remSecs}s` : `${mins} min`
+}
+
+/**
+ * Construye el mensaje claro para el usuario según el estado del enfriamiento o bloqueo.
+ */
+export function formatearMensajeBloqueo(status) {
+  if (!status) return ''
+  if (status.accountLocked) {
+    return 'Esta cuenta fue bloqueada temporalmente por seguridad tras superar el límite de intentos fallidos. Recupera tu contraseña por correo para desbloquearla o solicita ayuda a un administrador.'
+  }
+  if (status.locked && status.remainingSeconds > 0) {
+    const tiempo = formatLockoutRemaining(status.remainingSeconds)
+    if (Number(status.level) >= 4) {
+      return `Demasiados intentos fallidos. Acceso en pausa por ${tiempo}. Se envió una alerta de seguridad al correo de la cuenta; si se superan 2 intentos más tras esta espera, la cuenta se bloqueará.`
+    }
+    return `Demasiados intentos fallidos. Espera ${tiempo} antes de volver a intentarlo.`
+  }
+  return ''
+}
+
+function getThrottleStorage() {
+  try {
+    if (typeof localStorage !== 'undefined') return localStorage
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined') return sessionStorage
+  } catch {
+    // ignore
+  }
+  return null
+}
+
+/**
+ * Controlador de enfriamiento progresivo anti-fuerza bruta por intentos fallidos.
+ * Por defecto usa la escala híbrida oficial (5m -> 15m -> 30m -> 1h -> bloqueo).
+ * También soporta configuración personalizada { maxAttempts, windowMs, baseLockoutMs }.
+ */
+export function createAttemptThrottle(storageKey, options = {}) {
+  const useLegacyCustom =
+    options &&
+    (options.maxAttempts !== undefined ||
+      options.baseLockoutMs !== undefined ||
+      options.windowMs !== undefined) &&
+    !options.stages
+
+  const stages = options?.stages || BRUTE_FORCE_STAGES
+  const legacyMaxAttempts = options?.maxAttempts ?? 5
+  const legacyWindowMs = options?.windowMs ?? 300000
+  const legacyBaseLockoutMs = options?.baseLockoutMs ?? 30000
+
+  function defaultState() {
+    return {
+      attempts: [],
+      attemptsInLevel: 0,
+      lockedUntil: 0,
+      lockCount: 0,
+      accountLocked: false,
+      lastAttemptAt: 0,
+    }
+  }
+
   function readState() {
+    const storage = getThrottleStorage()
     try {
-      if (typeof sessionStorage !== 'undefined') {
-        const raw = sessionStorage.getItem(storageKey)
+      if (storage) {
+        const raw = storage.getItem(storageKey)
         if (raw) {
           const parsed = JSON.parse(raw)
-          if (parsed && typeof parsed === 'object') return parsed
+          if (parsed && typeof parsed === 'object') {
+            return { ...defaultState(), ...parsed }
+          }
         }
       }
     } catch {
       // fallback a memoria
     }
-    return MEMORY_THROTTLES.get(storageKey) || { attempts: [], lockedUntil: 0, lockCount: 0 }
+    return MEMORY_THROTTLES.get(storageKey) || defaultState()
   }
 
   function writeState(next) {
     MEMORY_THROTTLES.set(storageKey, next)
+    const storage = getThrottleStorage()
     try {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem(storageKey, JSON.stringify(next))
+      if (storage) {
+        storage.setItem(storageKey, JSON.stringify(next))
       }
     } catch {
       // ignore storage quota errors
     }
   }
 
+  function syncFromServer(serverStatus, now = Date.now()) {
+    if (!serverStatus || typeof serverStatus !== 'object') return getStatus(now)
+    const level = Math.max(0, Math.min(stages.length, Number(serverStatus.level) || 0))
+    const accountLocked = Boolean(serverStatus.accountLocked)
+    const remSec = Math.max(0, Number(serverStatus.remainingSeconds) || 0)
+    const lockedUntil = !accountLocked && remSec > 0 ? now + remSec * 1000 : 0
+    writeState({
+      attempts: [],
+      attemptsInLevel: Number(serverStatus.attemptsInLevel) || 0,
+      lockedUntil,
+      lockCount: level,
+      accountLocked,
+      lastAttemptAt: now,
+    })
+    return getStatus(now)
+  }
+
   function getStatus(now = Date.now()) {
     const state = readState()
-    const validAttempts = (state.attempts || []).filter((ts) => now - ts <= windowMs)
-    const lockedUntil = Number(state.lockedUntil) || 0
-    if (lockedUntil > now) {
+
+    if (useLegacyCustom) {
+      const validAttempts = (state.attempts || []).filter((ts) => now - ts <= legacyWindowMs)
+      const lockedUntil = Number(state.lockedUntil) || 0
+      if (lockedUntil > now) {
+        return {
+          locked: true,
+          accountLocked: false,
+          level: Number(state.lockCount) || 0,
+          remainingSeconds: Math.max(1, Math.ceil((lockedUntil - now) / 1000)),
+          attemptsInWindow: validAttempts.length,
+          attemptsInLevel: validAttempts.length,
+        }
+      }
       return {
-        locked: true,
-        remainingSeconds: Math.max(1, Math.ceil((lockedUntil - now) / 1000)),
+        locked: false,
+        accountLocked: false,
+        level: Number(state.lockCount) || 0,
+        remainingSeconds: 0,
         attemptsInWindow: validAttempts.length,
+        attemptsInLevel: validAttempts.length,
       }
     }
+
+    if (state.accountLocked) {
+      return {
+        locked: true,
+        accountLocked: true,
+        level: stages.length,
+        remainingSeconds: 0,
+        attemptsInWindow: 0,
+        attemptsInLevel: 0,
+        maxAttemptsForNextLevel: 0,
+      }
+    }
+
+    const lockedUntil = Number(state.lockedUntil) || 0
+    const isCoolingDown = lockedUntil > now
+    const lastAttemptAt = Number(state.lastAttemptAt) || 0
+
+    if (!isCoolingDown && lastAttemptAt > 0 && now - lastAttemptAt > BRUTE_FORCE_WINDOW_RESET_MS) {
+      return {
+        locked: false,
+        accountLocked: false,
+        level: 0,
+        remainingSeconds: 0,
+        attemptsInWindow: 0,
+        attemptsInLevel: 0,
+        maxAttemptsForNextLevel: stages[0].maxAttempts,
+      }
+    }
+
+    const level = Math.max(0, Math.min(stages.length, Number(state.lockCount) || 0))
+    const nextStage = stages[Math.min(level, stages.length - 1)]
     return {
-      locked: false,
-      remainingSeconds: 0,
-      attemptsInWindow: validAttempts.length,
+      locked: isCoolingDown,
+      accountLocked: false,
+      level,
+      remainingSeconds: isCoolingDown ? Math.max(1, Math.ceil((lockedUntil - now) / 1000)) : 0,
+      attemptsInWindow: Number(state.attemptsInLevel) || 0,
+      attemptsInLevel: Number(state.attemptsInLevel) || 0,
+      maxAttemptsForNextLevel: nextStage.maxAttempts,
     }
   }
 
   function recordFailure(now = Date.now()) {
     const state = readState()
-    const validAttempts = (state.attempts || []).filter((ts) => now - ts <= windowMs)
-    validAttempts.push(now)
 
-    let lockCount = Number(state.lockCount) || 0
-    let lockedUntil = Number(state.lockedUntil) || 0
+    if (useLegacyCustom) {
+      const validAttempts = (state.attempts || []).filter((ts) => now - ts <= legacyWindowMs)
+      validAttempts.push(now)
 
-    if (validAttempts.length >= maxAttempts) {
-      lockCount += 1
-      const durationMs = Math.min(300000, baseLockoutMs * Math.pow(2, lockCount - 1))
-      lockedUntil = now + durationMs
-      writeState({ attempts: [], lockedUntil, lockCount })
-    } else {
-      writeState({ attempts: validAttempts, lockedUntil, lockCount })
+      let lockCount = Number(state.lockCount) || 0
+      let lockedUntil = Number(state.lockedUntil) || 0
+
+      if (validAttempts.length >= legacyMaxAttempts) {
+        lockCount += 1
+        const durationMs = Math.min(300000, legacyBaseLockoutMs * Math.pow(2, lockCount - 1))
+        lockedUntil = now + durationMs
+        writeState({ ...state, attempts: [], lockedUntil, lockCount, lastAttemptAt: now })
+      } else {
+        writeState({ ...state, attempts: validAttempts, lockedUntil, lockCount, lastAttemptAt: now })
+      }
+
+      return getStatus(now)
     }
+
+    if (state.accountLocked) {
+      return getStatus(now)
+    }
+    if ((Number(state.lockedUntil) || 0) > now) {
+      return getStatus(now)
+    }
+
+    const expired =
+      (Number(state.lastAttemptAt) || 0) > 0 && now - state.lastAttemptAt > BRUTE_FORCE_WINDOW_RESET_MS
+    let lockCount = expired ? 0 : Math.max(0, Math.min(stages.length - 1, Number(state.lockCount) || 0))
+    let attemptsInLevel = (expired ? 0 : Number(state.attemptsInLevel) || 0) + 1
+    let lockedUntil = 0
+    let accountLocked = false
+
+    const targetStage = stages[Math.min(lockCount, stages.length - 1)]
+    if (attemptsInLevel >= targetStage.maxAttempts) {
+      lockCount = targetStage.level
+      attemptsInLevel = 0
+      if (targetStage.lockAccount) {
+        accountLocked = true
+      } else {
+        lockedUntil = now + targetStage.durationSeconds * 1000
+      }
+    }
+
+    writeState({
+      attempts: [],
+      attemptsInLevel,
+      lockedUntil,
+      lockCount,
+      accountLocked,
+      lastAttemptAt: now,
+    })
 
     return getStatus(now)
   }
 
   function reset() {
     MEMORY_THROTTLES.delete(storageKey)
+    const storage = getThrottleStorage()
     try {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.removeItem(storageKey)
+      if (storage) {
+        storage.removeItem(storageKey)
       }
     } catch {
       // ignore
     }
   }
 
-  return { getStatus, recordFailure, reset }
+  return { getStatus, recordFailure, syncFromServer, reset }
+}
+
+function getSupabaseFunctionsUrl() {
+  const base = String(import.meta.env?.VITE_SUPABASE_URL || '').replace(/\/+$/, '')
+  return base ? `${base}/functions/v1/auth-security-guard` : ''
+}
+
+async function callAuthSecurityGuard(payload, { accessToken = '', fetchImpl = globalThis.fetch } = {}) {
+  const url = getSupabaseFunctionsUrl()
+  if (!url || typeof fetchImpl !== 'function') return null
+
+  const headers = {
+    'Content-Type': 'application/json',
+  }
+  const apiKey = import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY
+  if (apiKey) headers.apikey = apiKey
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? setTimeout(() => controller.abort(), 4500) : null
+  try {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller?.signal,
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok) {
+      return { _httpError: true, status: res.status, error: data?.error || 'Error de servidor' }
+    }
+    return data
+  } catch {
+    return null
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+export async function consultarEstadoSeguridadAuth({ email, accessToken = '', fetchImpl } = {}) {
+  const res = await callAuthSecurityGuard(
+    { action: 'status', email: (email || '').trim().toLowerCase() },
+    { accessToken, fetchImpl }
+  )
+  return res && !res._httpError ? res : null
+}
+
+export async function registrarFalloSeguridadAuth({
+  email,
+  origin = 'login',
+  accessToken = '',
+  fetchImpl,
+} = {}) {
+  const res = await callAuthSecurityGuard(
+    {
+      action: 'record_failure',
+      email: (email || '').trim().toLowerCase(),
+      origin,
+      device: getDeviceLabel(),
+    },
+    { accessToken, fetchImpl }
+  )
+  return res && !res._httpError ? res : null
+}
+
+export async function registrarExitoSeguridadAuth({ accessToken = '', fetchImpl } = {}) {
+  if (!accessToken) return null
+  const res = await callAuthSecurityGuard(
+    { action: 'record_success' },
+    { accessToken, fetchImpl }
+  )
+  return res && !res._httpError ? res : null
+}
+
+export async function desbloquearCuentaAdmin({
+  targetEmail,
+  resetMfa = false,
+  accessToken = '',
+  fetchImpl,
+} = {}) {
+  const res = await callAuthSecurityGuard(
+    {
+      action: 'admin_unlock',
+      targetEmail: (targetEmail || '').trim().toLowerCase(),
+      resetMfa: Boolean(resetMfa),
+    },
+    { accessToken, fetchImpl }
+  )
+  if (!res) {
+    return { ok: false, error: 'No se pudo contactar con el servicio de seguridad.' }
+  }
+  if (res._httpError) {
+    return { ok: false, error: res.error || 'Error al restablecer la cuenta.' }
+  }
+  return res
+}
+
+export async function desbloquearMiCuentaRecuperada(supabase) {
+  if (!supabase?.rpc) return { ok: false }
+  try {
+    const { data, error } = await supabase.rpc('desbloquear_mi_cuenta_recuperada', {
+      p_dispositivo: getDeviceLabel(),
+    })
+    if (error) return { ok: false, error }
+    return data || { ok: true }
+  } catch {
+    return { ok: false }
+  }
 }

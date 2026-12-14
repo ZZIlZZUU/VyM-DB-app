@@ -1,9 +1,17 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { Navigate } from 'react-router-dom'
 import { ShieldBan } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { queryClient } from '../core/queryClient'
-import { limpiarDatosSensiblesLogout, registrarEventoSeguridad } from '../lib/seguridad'
+import {
+  limpiarDatosSensiblesLogout,
+  registrarEventoSeguridad,
+  createAttemptThrottle,
+  consultarEstadoSeguridadAuth,
+  registrarFalloSeguridadAuth,
+  registrarExitoSeguridadAuth,
+  formatearMensajeBloqueo,
+} from '../lib/seguridad'
 import { EmptyState } from './ui/EmptyState'
 import MfaChallengeCard from './MfaChallengeCard'
 
@@ -22,8 +30,20 @@ export default function ProtectedRoute({ children }) {
   const [totpCode, setTotpCode] = useState('')
   const [mfaError, setMfaError] = useState('')
   const [verifyingMfa, setVerifyingMfa] = useState(false)
+  const [mfaLockSeconds, setMfaLockSeconds] = useState(0)
+  const [mfaAccountLocked, setMfaAccountLocked] = useState(false)
+
+  const mfaThrottle = useMemo(() => createAttemptThrottle('vym_login_throttle'), [])
 
   const checkingRef = useRef(false)
+
+  useEffect(() => {
+    if (mfaLockSeconds <= 0) return undefined
+    const id = setInterval(() => {
+      setMfaLockSeconds((s) => (s > 1 ? s - 1 : 0))
+    }, 1000)
+    return () => clearInterval(id)
+  }, [mfaLockSeconds])
 
   const verificarAcceso = useCallback(async (userObj) => {
     const cleanEmail = userObj?.email?.trim().toLowerCase()
@@ -163,6 +183,20 @@ export default function ProtectedRoute({ children }) {
   async function handleVerifyMfa(e) {
     e.preventDefault()
     if (!mfaChallenge?.factorId) return
+
+    const localLock = mfaThrottle.getStatus()
+    if (localLock.accountLocked) {
+      setMfaAccountLocked(true)
+      setMfaError(formatearMensajeBloqueo(localLock))
+      await handleSignOutClean()
+      return
+    }
+    if (localLock.locked) {
+      setMfaLockSeconds(localLock.remainingSeconds)
+      setMfaError(formatearMensajeBloqueo(localLock))
+      return
+    }
+
     const cleanCode = totpCode.replace(/\s+/g, '').trim()
     if (!/^\d{6}$/.test(cleanCode)) {
       setMfaError('Ingresa un código válido de 6 dígitos.')
@@ -171,17 +205,66 @@ export default function ProtectedRoute({ children }) {
 
     setMfaError('')
     setVerifyingMfa(true)
+
+    const accessToken = session?.access_token || ''
+    const serverPreStatus = await consultarEstadoSeguridadAuth({
+      email: mfaChallenge.email,
+      accessToken,
+    })
+    if (serverPreStatus) {
+      const synced = mfaThrottle.syncFromServer(serverPreStatus)
+      if (synced.accountLocked) {
+        setMfaAccountLocked(true)
+        setMfaError(formatearMensajeBloqueo(synced))
+        setVerifyingMfa(false)
+        await handleSignOutClean()
+        return
+      }
+      if (synced.locked) {
+        setMfaLockSeconds(synced.remainingSeconds)
+        setMfaError(formatearMensajeBloqueo(synced))
+        setVerifyingMfa(false)
+        return
+      }
+    }
+
     const { error } = await supabase.auth.mfa.challengeAndVerify({
       factorId: mfaChallenge.factorId,
       code: cleanCode,
     })
 
     if (error) {
-      setMfaError('Código inválido o expirado. Verifica tu app autenticadora.')
+      const serverAfterFail = await registrarFalloSeguridadAuth({
+        email: mfaChallenge.email,
+        origin: 'protected_mfa',
+        accessToken,
+      })
+      const nextStatus = serverAfterFail
+        ? mfaThrottle.syncFromServer(serverAfterFail)
+        : mfaThrottle.recordFailure()
+
+      if (nextStatus.accountLocked) {
+        setMfaAccountLocked(true)
+        setMfaLockSeconds(0)
+        setMfaError(formatearMensajeBloqueo(nextStatus))
+        setVerifyingMfa(false)
+        await handleSignOutClean()
+        return
+      }
+      if (nextStatus.locked) {
+        setMfaLockSeconds(nextStatus.remainingSeconds)
+        setMfaError(formatearMensajeBloqueo(nextStatus))
+      } else {
+        setMfaError('Código inválido o expirado. Verifica tu app autenticadora.')
+      }
       setVerifyingMfa(false)
       return
     }
 
+    mfaThrottle.reset()
+    setMfaLockSeconds(0)
+    setMfaAccountLocked(false)
+    await registrarExitoSeguridadAuth({ accessToken })
     await registrarEventoSeguridad(supabase, { tipo: 'MFA_CHALLENGE_OK' })
     setTotpCode('')
     setMfaChallenge(null)
@@ -249,6 +332,8 @@ export default function ProtectedRoute({ children }) {
             onSubmit={handleVerifyMfa}
             onCancel={handleSignOutClean}
             loading={verifyingMfa}
+            lockSeconds={mfaLockSeconds}
+            accountLocked={mfaAccountLocked}
             error={mfaError}
             title="Verificación 2FA requerida"
             submitLabel="Confirmar código"

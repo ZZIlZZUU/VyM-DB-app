@@ -6,6 +6,8 @@ import {
   evaluarFortalezaPassword,
   verificarPasswordFiltradaHIBP,
   registrarEventoSeguridad,
+  desbloquearMiCuentaRecuperada,
+  createAttemptThrottle,
 } from '../lib/seguridad'
 import { EmptyState } from '../components/ui/EmptyState'
 import { AuthBrandHeader } from '../components/AppLogo'
@@ -127,6 +129,8 @@ export default function SetPassword() {
       setLoading(false)
     } else {
       await supabase.auth.signOut({ scope: 'others' }).catch(() => {})
+      await desbloquearMiCuentaRecuperada(supabase)
+      createAttemptThrottle('vym_login_throttle').reset()
       await registrarEventoSeguridad(supabase, {
         tipo: 'PASSWORD_CHANGED',
         detalle: { via: 'recovery', revocoOtrasSesiones: true },

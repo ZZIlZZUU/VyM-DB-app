@@ -1,4 +1,5 @@
 import { Clock, ShieldCheck } from 'lucide-react'
+import { formatLockoutRemaining } from '../lib/seguridad'
 
 /**
  * Formulario reutilizable de verificación en dos pasos (2FA · TOTP) con instrucciones claras
@@ -12,6 +13,7 @@ export default function MfaChallengeCard({
   onCancel,
   loading = false,
   lockSeconds = 0,
+  accountLocked = false,
   error = '',
   title = 'Verificación en dos pasos',
   submitLabel = 'Verificar y entrar',
@@ -81,13 +83,15 @@ export default function MfaChallengeCard({
 
       <button
         type="submit"
-        disabled={loading || lockSeconds > 0 || code.length !== 6}
+        disabled={loading || lockSeconds > 0 || accountLocked || code.length !== 6}
         className="mt-0.5 bg-accent text-white text-sm font-medium py-2.5 rounded-lg hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
       >
         {loading
           ? 'Verificando código...'
+          : accountLocked
+          ? 'Cuenta bloqueada'
           : lockSeconds > 0
-          ? `Espera ${lockSeconds}s`
+          ? `Espera ${formatLockoutRemaining(lockSeconds)}`
           : submitLabel}
       </button>
 

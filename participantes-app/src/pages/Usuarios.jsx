@@ -11,14 +11,21 @@ import {
   Mail,
   AlertCircle,
   Info,
+  Unlock,
+  KeyRound,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { desbloquearCuentaAdmin } from '../lib/seguridad'
 import {
   validateInviteEmail,
   resolveInviteErrorMessage,
   resolveEstadoCuentaUsuario,
 } from '../lib/usuariosInvite'
-import { useUsuariosQuery, useUsuariosAccesoEstadoQuery } from '../core/queries/useAppQueries'
+import {
+  useUsuariosQuery,
+  useUsuariosAccesoEstadoQuery,
+  useUsuariosBloqueosQuery,
+} from '../core/queries/useAppQueries'
 import { invalidateAppQueries, QUERY_KEYS } from '../core/queryClient'
 import { useToast } from '../hooks/useToast'
 import { useConfirm } from '../hooks/useConfirm'
@@ -65,6 +72,11 @@ export default function Usuarios({ currentUser: propUser, currentRol: propRol })
     refetch: refetchEstados,
   } = useUsuariosAccesoEstadoQuery({ enabled: currentRol === 'admin' })
 
+  const {
+    data: bloqueosSeguridad = [],
+    refetch: refetchBloqueos,
+  } = useUsuariosBloqueosQuery({ enabled: currentRol === 'admin' })
+
   const estadoByEmail = useMemo(() => {
     const map = new Map()
     for (const item of estadosAcceso) {
@@ -73,6 +85,15 @@ export default function Usuarios({ currentUser: propUser, currentRol: propRol })
     }
     return map
   }, [estadosAcceso])
+
+  const bloqueoByEmail = useMemo(() => {
+    const map = new Map()
+    for (const item of bloqueosSeguridad) {
+      if (!item?.email) continue
+      map.set(String(item.email).trim().toLowerCase(), item)
+    }
+    return map
+  }, [bloqueosSeguridad])
 
   const conteosEstado = useMemo(() => {
     let activas = 0
@@ -91,10 +112,15 @@ export default function Usuarios({ currentUser: propUser, currentRol: propRol })
   const fetchError = queryError?.message || null
 
   const fetchUsuarios = useCallback(() => {
-    invalidateAppQueries([QUERY_KEYS.usuarios, ['usuarios_estado_acceso']])
+    invalidateAppQueries([
+      QUERY_KEYS.usuarios,
+      ['usuarios_estado_acceso'],
+      ['usuarios_bloqueos_seguridad'],
+    ])
     refetch()
     refetchEstados()
-  }, [refetch, refetchEstados])
+    refetchBloqueos()
+  }, [refetch, refetchEstados, refetchBloqueos])
 
   useEffect(() => {
     if (propUser) return undefined
@@ -364,6 +390,50 @@ export default function Usuarios({ currentUser: propUser, currentRol: propRol })
     }
   }
 
+  const handleAdminUnlock = async (u, { resetMfa = false } = {}) => {
+    if (currentRol !== 'admin') return
+    const ok = await confirm({
+      title: resetMfa
+        ? `¿Restablecer 2FA y desbloquear a ${u.email}?`
+        : `¿Desbloquear acceso de ${u.email}?`,
+      message: resetMfa
+        ? 'Se eliminará la verificación en dos pasos (2FA) actual de esta cuenta y se limpiarán sus bloqueos por intentos fallidos para que el usuario pueda volver a iniciar sesión y configurar un nuevo autenticador.'
+        : 'Se limpiará el bloqueo por intentos fallidos y se notificará al usuario por correo para que pueda volver a iniciar sesión.',
+      danger: resetMfa,
+    })
+    if (!ok) return
+
+    setBusyEmail(u.email)
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession()
+
+      const res = await desbloquearCuentaAdmin({
+        targetEmail: u.email,
+        resetMfa,
+        accessToken: session?.access_token || '',
+      })
+
+      if (!res?.ok) {
+        error(res?.error || 'No se pudo completar el restablecimiento de seguridad.')
+        return
+      }
+
+      success(
+        resetMfa
+          ? `2FA restablecido y acceso liberado para ${u.email}.`
+          : `Acceso desbloqueado para ${u.email}.`
+      )
+      fetchUsuarios()
+    } catch (err) {
+      console.error(err)
+      error('Error de conexión al restablecer el acceso.')
+    } finally {
+      setBusyEmail(null)
+    }
+  }
+
   if (currentRol !== 'admin') {
     return (
       <div className="py-20 px-4 text-center max-w-md mx-auto">
@@ -525,6 +595,14 @@ export default function Usuarios({ currentUser: propUser, currentRol: propRol })
                 const isRowBusy = busyEmail === u.email
                 const authEstado =
                   estadoByEmail.get(String(u.email || '').trim().toLowerCase()) || null
+                const bloqueoEstado =
+                  bloqueoByEmail.get(String(u.email || '').trim().toLowerCase()) || null
+                const isAccountLocked = Boolean(bloqueoEstado?.cuenta_bloqueada)
+                const isCoolingDown =
+                  !isAccountLocked &&
+                  bloqueoEstado?.bloqueado_hasta &&
+                  Date.parse(bloqueoEstado.bloqueado_hasta) > Date.now()
+                const hasMfa = Boolean(bloqueoEstado?.tiene_mfa)
                 const estado = resolveEstadoCuentaUsuario(u, authEstado)
                 const isPendiente = estado.status === 'pendiente'
 
@@ -627,6 +705,15 @@ export default function Usuarios({ currentUser: propUser, currentRol: propRol })
                             {estado.detail}
                           </span>
                         )}
+                        {isAccountLocked && (
+                          <span className="text-[10px] text-danger block truncate mt-0.5">
+                            Bloqueada por intentos fallidos
+                            {bloqueoEstado?.ultima_ubicacion
+                              ? ` · ${bloqueoEstado.ultima_ubicacion}`
+                              : ''}
+                            {bloqueoEstado?.ultima_ip ? ` (${bloqueoEstado.ultima_ip})` : ''}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -653,6 +740,49 @@ export default function Usuarios({ currentUser: propUser, currentRol: propRol })
                       >
                         {estado.label}
                       </Badge>
+
+                      {hasMfa && (
+                        <Badge variant="success" size="xs" title="Verificación en dos pasos activa">
+                          2FA
+                        </Badge>
+                      )}
+
+                      {isAccountLocked && (
+                        <Badge
+                          variant="danger"
+                          size="xs"
+                          dot
+                          title="Cuenta bloqueada tras superar el límite de intentos fallidos"
+                        >
+                          Bloqueada
+                        </Badge>
+                      )}
+
+                      {(isAccountLocked || isCoolingDown) && (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          icon={Unlock}
+                          disabled={isRowBusy}
+                          onClick={() => handleAdminUnlock(u, { resetMfa: false })}
+                          title="Quitar bloqueo de seguridad"
+                        >
+                          Desbloquear
+                        </Button>
+                      )}
+
+                      {hasMfa && !isSelf && (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          icon={KeyRound}
+                          disabled={isRowBusy}
+                          onClick={() => handleAdminUnlock(u, { resetMfa: true })}
+                          title="Restablecer 2FA si el usuario perdió acceso a su app autenticadora"
+                        >
+                          Reset 2FA
+                        </Button>
+                      )}
 
                       <Button
                         variant={u.activo ? 'outline' : 'secondary'}

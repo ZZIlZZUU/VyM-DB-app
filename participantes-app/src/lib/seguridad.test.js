@@ -10,6 +10,9 @@ import {
   limpiarDatosSensiblesLogout,
   createAttemptThrottle,
   getDeviceLabel,
+  BRUTE_FORCE_STAGES,
+  formatLockoutRemaining,
+  formatearMensajeBloqueo,
 } from './seguridad'
 
 describe('seguridad', () => {
@@ -168,6 +171,85 @@ describe('seguridad', () => {
       expect(
         getDeviceLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/120.0.0.0')
       ).toBe('Edge en Windows')
+    })
+
+    it('aplica la escala híbrida progresiva (4->5m, 4->15m, 3->30m, 3->1h, 2->bloqueo)', () => {
+      expect(BRUTE_FORCE_STAGES.map((s) => [s.maxAttempts, s.durationSeconds, s.lockAccount])).toEqual([
+        [4, 300, false],
+        [4, 900, false],
+        [3, 1800, false],
+        [3, 3600, false],
+        [2, 0, true],
+      ])
+
+      const throttle = createAttemptThrottle('test_hybrid_throttle')
+      let now = 1_700_000_000_000
+
+      // Nivel 1: 4 intentos -> 5 min (300s)
+      for (let i = 0; i < 3; i++) {
+        expect(throttle.recordFailure((now += 1000)).locked).toBe(false)
+      }
+      const lvl1 = throttle.recordFailure((now += 1000))
+      expect(lvl1.locked).toBe(true)
+      expect(lvl1.level).toBe(1)
+      expect(lvl1.remainingSeconds).toBe(300)
+
+      // Superar cooldown de 5 min -> Nivel 2: 4 intentos -> 15 min (900s)
+      now += 301_000
+      for (let i = 0; i < 3; i++) {
+        expect(throttle.recordFailure((now += 1000)).locked).toBe(false)
+      }
+      const lvl2 = throttle.recordFailure((now += 1000))
+      expect(lvl2.locked).toBe(true)
+      expect(lvl2.level).toBe(2)
+      expect(lvl2.remainingSeconds).toBe(900)
+
+      // Superar cooldown de 15 min -> Nivel 3: 3 intentos -> 30 min (1800s)
+      now += 901_000
+      for (let i = 0; i < 2; i++) {
+        expect(throttle.recordFailure((now += 1000)).locked).toBe(false)
+      }
+      const lvl3 = throttle.recordFailure((now += 1000))
+      expect(lvl3.locked).toBe(true)
+      expect(lvl3.level).toBe(3)
+      expect(lvl3.remainingSeconds).toBe(1800)
+
+      // Superar cooldown de 30 min -> Nivel 4: 3 intentos -> 1 hora (3600s)
+      now += 1_801_000
+      for (let i = 0; i < 2; i++) {
+        expect(throttle.recordFailure((now += 1000)).locked).toBe(false)
+      }
+      const lvl4 = throttle.recordFailure((now += 1000))
+      expect(lvl4.locked).toBe(true)
+      expect(lvl4.level).toBe(4)
+      expect(lvl4.remainingSeconds).toBe(3600)
+      expect(formatearMensajeBloqueo(lvl4)).toContain('alerta de seguridad')
+
+      // Superar cooldown de 1 hora -> Nivel 5: 2 intentos -> bloqueo total de cuenta
+      now += 3_601_000
+      expect(throttle.recordFailure((now += 1000)).accountLocked).toBe(false)
+      const lvl5 = throttle.recordFailure((now += 1000))
+      expect(lvl5.locked).toBe(true)
+      expect(lvl5.accountLocked).toBe(true)
+      expect(lvl5.level).toBe(5)
+      expect(formatearMensajeBloqueo(lvl5)).toContain('bloqueada temporalmente')
+    })
+
+    it('formatea duraciones de enfriamiento y sincroniza estado desde servidor', () => {
+      expect(formatLockoutRemaining(45)).toBe('45s')
+      expect(formatLockoutRemaining(300)).toBe('5 min')
+      expect(formatLockoutRemaining(870)).toBe('14 min 30s')
+      expect(formatLockoutRemaining(3600)).toBe('1 h')
+      expect(formatLockoutRemaining(4500)).toBe('1 h 15 min')
+
+      const throttle = createAttemptThrottle('test_sync_throttle')
+      const synced = throttle.syncFromServer(
+        { locked: true, accountLocked: false, level: 4, remainingSeconds: 3500, attemptsInLevel: 0 },
+        2_000_000
+      )
+      expect(synced.locked).toBe(true)
+      expect(synced.level).toBe(4)
+      expect(synced.remainingSeconds).toBe(3500)
     })
   })
 })

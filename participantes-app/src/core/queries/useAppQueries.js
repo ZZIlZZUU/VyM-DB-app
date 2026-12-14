@@ -251,6 +251,28 @@ export function useUsuariosAccesoEstadoQuery(options = {}) {
   })
 }
 
+export async function fetchUsuariosBloqueos() {
+  const { data, error } = await supabase.rpc('obtener_estado_bloqueos_usuarios')
+  if (error) {
+    const isMissingRpc =
+      error.code === '42883' ||
+      error.code === 'PGRST202' ||
+      String(error.message || '').toLowerCase().includes('obtener_estado_bloqueos_usuarios')
+    if (isMissingRpc) return []
+    throw error
+  }
+  return data || []
+}
+
+export function useUsuariosBloqueosQuery(options = {}) {
+  return useQuery({
+    queryKey: ['usuarios_bloqueos_seguridad'],
+    queryFn: fetchUsuariosBloqueos,
+    retry: false,
+    ...options,
+  })
+}
+
 export async function fetchHistorialCambios({
   operation = 'ALL',
   limit = 50,

@@ -34,6 +34,11 @@ import {
   loadIdleTimeoutMinutes,
   saveIdleTimeoutMinutes,
   createAttemptThrottle,
+  consultarEstadoSeguridadAuth,
+  registrarFalloSeguridadAuth,
+  registrarExitoSeguridadAuth,
+  formatLockoutRemaining,
+  formatearMensajeBloqueo,
 } from '../lib/seguridad'
 import { Button } from './ui/Button'
 import { Badge } from './ui/Badge'
@@ -161,6 +166,95 @@ export default function SeguridadPanel({
     () => createAttemptThrottle(`vym_reauth_pwd_${user?.id || 'anon'}`),
     [user?.id]
   )
+
+  useEffect(() => {
+    const localLock = pwdThrottle.getStatus()
+    if (localLock.locked && localLock.remainingSeconds > 0) {
+      setPwdLockSeconds(localLock.remainingSeconds)
+    }
+  }, [pwdThrottle])
+
+  const getAccessToken = useCallback(async () => {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession()
+    return session?.access_token || ''
+  }, [])
+
+  const handleServerAccountLockout = useCallback(
+    async (statusObj) => {
+      error(formatearMensajeBloqueo(statusObj))
+      await supabase.auth.signOut({ scope: 'global' }).catch(() => {})
+      onClose?.()
+      onLogout?.({ skipConfirm: true })
+    },
+    [error, onClose, onLogout]
+  )
+
+  const checkReauthGuard = useCallback(async () => {
+    const localLock = pwdThrottle.getStatus()
+    if (localLock.accountLocked) {
+      await handleServerAccountLockout(localLock)
+      return false
+    }
+    if (localLock.locked) {
+      setPwdLockSeconds(localLock.remainingSeconds)
+      error(formatearMensajeBloqueo(localLock))
+      return false
+    }
+
+    const accessToken = await getAccessToken()
+    const serverStatus = await consultarEstadoSeguridadAuth({
+      email: user?.email,
+      accessToken,
+    })
+    if (serverStatus) {
+      const synced = pwdThrottle.syncFromServer(serverStatus)
+      if (synced.accountLocked) {
+        await handleServerAccountLockout(synced)
+        return false
+      }
+      if (synced.locked) {
+        setPwdLockSeconds(synced.remainingSeconds)
+        error(formatearMensajeBloqueo(synced))
+        return false
+      }
+    }
+    return true
+  }, [pwdThrottle, user?.email, getAccessToken, handleServerAccountLockout, error])
+
+  const recordReauthFailure = useCallback(
+    async (origin, fallbackMessage) => {
+      const accessToken = await getAccessToken()
+      const serverAfterFail = await registrarFalloSeguridadAuth({
+        email: user?.email,
+        origin,
+        accessToken,
+      })
+      const nextStatus = serverAfterFail
+        ? pwdThrottle.syncFromServer(serverAfterFail)
+        : pwdThrottle.recordFailure()
+
+      if (nextStatus.accountLocked) {
+        await handleServerAccountLockout(nextStatus)
+        return
+      }
+      if (nextStatus.locked) {
+        setPwdLockSeconds(nextStatus.remainingSeconds)
+        error(formatearMensajeBloqueo(nextStatus))
+      } else {
+        error(fallbackMessage)
+      }
+    },
+    [getAccessToken, user?.email, pwdThrottle, handleServerAccountLockout, error]
+  )
+
+  const recordReauthSuccess = useCallback(async () => {
+    pwdThrottle.reset()
+    setPwdLockSeconds(0)
+    const accessToken = await getAccessToken()
+    await registrarExitoSeguridadAuth({ accessToken })
+  }, [pwdThrottle, getAccessToken])
 
   const loadSecurityContext = useCallback(async () => {
     setMfaLoading(true)
@@ -360,6 +454,7 @@ export default function SeguridadPanel({
   async function handleVerifyEnrollMfa(e) {
     e.preventDefault()
     if (!enrollingFactor?.id) return
+    if (!(await checkReauthGuard())) return
     const cleanCode = enrollCode.replace(/\s+/g, '').trim()
     if (!/^\d{6}$/.test(cleanCode)) {
       error('Ingresa el código de 6 dígitos de tu aplicación autenticadora.')
@@ -373,10 +468,14 @@ export default function SeguridadPanel({
         code: cleanCode,
       })
       if (verifyErr) {
-        error('Código inválido o expirado. Verifica la hora de tu dispositivo e inténtalo de nuevo.')
+        await recordReauthFailure(
+          'seguridad_mfa_enroll',
+          'Código inválido o expirado. Verifica la hora de tu dispositivo e inténtalo de nuevo.'
+        )
         return
       }
 
+      await recordReauthSuccess()
       setQrExpanded(false)
       setEnrollingFactor(null)
       setEnrollCode('')
@@ -406,6 +505,7 @@ export default function SeguridadPanel({
       error('Ingresa tu contraseña actual para desactivar 2FA.')
       return
     }
+    if (!(await checkReauthGuard())) return
     setDisablingMfa(true)
     try {
       const authCheck = await verificarContrasenaActualSeguro(supabase, {
@@ -414,9 +514,10 @@ export default function SeguridadPanel({
         hasMfa: true,
       })
       if (!authCheck.ok) {
-        error(authCheck.error)
+        await recordReauthFailure('seguridad_mfa_disable', authCheck.error)
         return
       }
+      await recordReauthSuccess()
 
       for (const factor of verifiedFactors) {
         const { error: unenrollErr } = await supabase.auth.mfa.unenroll({ factorId: factor.id })
@@ -439,12 +540,7 @@ export default function SeguridadPanel({
   // ── Handler Contraseña ──
   async function handleSavePassword(e) {
     e.preventDefault()
-    const lock = pwdThrottle.getStatus()
-    if (lock.locked) {
-      setPwdLockSeconds(lock.remainingSeconds)
-      error(`Demasiados intentos fallidos. Espera ${lock.remainingSeconds}s para reintentar.`)
-      return
-    }
+    if (!(await checkReauthGuard())) return
 
     if (!currentPassword) {
       error('Ingresa tu contraseña actual.')
@@ -467,12 +563,10 @@ export default function SeguridadPanel({
         hasMfa: mfaEnabled,
       })
       if (!authCheck.ok) {
-        const nextStatus = pwdThrottle.recordFailure()
-        if (nextStatus.locked) setPwdLockSeconds(nextStatus.remainingSeconds)
-        error(authCheck.error)
+        await recordReauthFailure('seguridad_password', authCheck.error)
         return
       }
-      pwdThrottle.reset()
+      await recordReauthSuccess()
 
       // Chequeo privado k-Anonymity contra contraseñas filtradas (HIBP)
       const hibp = await verificarPasswordFiltradaHIBP(password)
@@ -551,12 +645,7 @@ export default function SeguridadPanel({
       return
     }
 
-    const lock = pwdThrottle.getStatus()
-    if (lock.locked) {
-      setPwdLockSeconds(lock.remainingSeconds)
-      error(`Demasiados intentos fallidos. Espera ${lock.remainingSeconds}s.`)
-      return
-    }
+    if (!(await checkReauthGuard())) return
 
     setSavingEmail(true)
     try {
@@ -566,12 +655,10 @@ export default function SeguridadPanel({
         hasMfa: mfaEnabled,
       })
       if (!authCheck.ok) {
-        const nextStatus = pwdThrottle.recordFailure()
-        if (nextStatus.locked) setPwdLockSeconds(nextStatus.remainingSeconds)
-        error(authCheck.error)
+        await recordReauthFailure('seguridad_email', authCheck.error)
         return
       }
-      pwdThrottle.reset()
+      await recordReauthSuccess()
 
       // Pre-validar disponibilidad en usuarios_autorizados y auth.users
       const { data: availData, error: availErr } = await supabase.rpc(
@@ -677,6 +764,7 @@ export default function SeguridadPanel({
       error('Escribe la palabra DESACTIVAR exactamente para continuar.')
       return
     }
+    if (!(await checkReauthGuard())) return
 
     setProcessingBaja(true)
     try {
@@ -686,9 +774,10 @@ export default function SeguridadPanel({
         hasMfa: mfaEnabled,
       })
       if (!authCheck.ok) {
-        error(authCheck.error)
+        await recordReauthFailure('seguridad_baja', authCheck.error)
         return
       }
+      await recordReauthSuccess()
 
       const { error: err } = await supabase
         .from('usuarios_autorizados')
@@ -1073,7 +1162,7 @@ export default function SeguridadPanel({
           </div>
           {pwdLockSeconds > 0 && (
             <Badge variant="danger" size="xs">
-              Bloqueado {pwdLockSeconds}s
+              En espera {formatLockoutRemaining(pwdLockSeconds)}
             </Badge>
           )}
         </div>
